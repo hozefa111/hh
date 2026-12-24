@@ -85,7 +85,7 @@ function basicCard(room,uid,cards){
 // quick rules and compare the results. Cards are numbers here (suit * 11 + rank)
 // and a hand is four bit masks per seat, so a decision stays near a millisecond.
 // Work is bounded by counts, not by a clock: Workers freeze timers while running.
-const DEALS=40,PLAN_DEALS=24,MARGIN=0.03,CONFIDENT=0.5,BIDDER_TRUMP=3;
+const WORK=7000,PLAN_DEALS=24,CALL_DEALS=40,MARGIN=0.03,CONFIDENT=0.5,BIDDER_TRUMP=3;
 const SPAN=R.RANKS.length,CODE={},NAME=[],POINTS=[];
 R.SUITS.forEach((suit,s)=>R.RANKS.forEach((rank,r)=>{const code=s*SPAN+r;CODE[rank+suit]=code;NAME[code]=rank+suit;POINTS[code]=R.points(rank+suit);}));
 const suitOf=code=>code/SPAN|0,bit=code=>1<<(code%SPAN),topRank=mask=>31-Math.clz32(mask),lowRank=mask=>31-Math.clz32(mask&-mask);
@@ -207,7 +207,9 @@ function lookAhead(room,uid,cards){
  const usual=CODE[basicCard(room,uid,cards)];let anchor=-1;options.forEach((c,k)=>{if(suitOf(c)===suitOf(usual)&&POINTS[c]===POINTS[usual]&&c<=usual&&allowed.includes(NAME[usual]))anchor=k;});
  const random=seeded([h.id,uid,h.tricks.length,...h.trick.map(p=>p.card),...cards].join()),fill=dealer(v,knowledge,random),deal=new Int32Array(n*4),hands=new Int32Array(n*4),team=new Uint8Array(n),table=new Int32Array(n),seats=new Int32Array(n);
  const value=new Float64Array(options.length),spread=new Float64Array(options.length),row=new Float64Array(options.length),held=v.ids.map(id=>h.captured?.[id]||0);let deals=0;
- for(let d=0;d<DEALS;d++){
+ // Long early decisions sample fewer deals, short late ones more: the work stays level.
+ const sample=Math.max(14,Math.min(48,Math.round(WORK/(options.length*v.tricksLeft*n))));
+ for(let d=0;d<sample;d++){
   const result=fill(deal);if(!result)continue;deals++;
   for(let q=0;q<n;q++)team[q]=knowledge.team?+knowledge.team.has(q):+(q===v.bidder||q===v.direct||q===result.holder);
   const start=held.reduce((sum,p,q)=>sum+(team[q]?p:0),0);
@@ -252,7 +254,7 @@ function wantsBid(room,uid,cards,bid){
  return [trumps[0],sides[0]].some(c=>c!==undefined&&plan.chance(trump,c,direct,bid)>=CONFIDENT);
 }
 function choosePartners(room,uid,cards){
- const plan=planner(room,uid,cards,DEALS),trump=R.SUITS.indexOf(room.hand.trump),direct=room.mode===6?directSeat(plan.v):-1,{trumps,sides}=callOptions(plan.v,trump);let called=-1,best=-1;
+ const plan=planner(room,uid,cards,CALL_DEALS),trump=R.SUITS.indexOf(room.hand.trump),direct=room.mode===6?directSeat(plan.v):-1,{trumps,sides}=callOptions(plan.v,trump);let called=-1,best=-1;
  // The first call is the usual one, the highest missing trump. Another must be clearly better.
  for(const c of new Set([...trumps,...sides,...(cards.includes('3S')?[]:[CODE['3S']])])){const chance=plan.chance(trump,c,direct,room.hand.bid);if(called<0||chance>best){best=called<0?chance+MARGIN:chance;called=c;}}
  return {called:NAME[called],...(room.mode===6?{direct:plan.v.ids[direct]}:{})};
@@ -304,6 +306,7 @@ function decide(room,uid,cards,difficulty='normal'){
  if(h.phase==='playing')return {type:'play',card:easy?R.legal(cards,h.trick).sort(low)[0]:chooseCard(room,uid,cards)};
  throw new Error('No bot action available');
 }
-function timeout(room,uid,cards){return room.hand.phase==='auction'?(room.hand.finalBid?{type:'bid',keep:true}:{type:'bid',pass:true}):{type:'play',card:chooseCard(room,uid,cards)};}
+// A person ran out of time: pass or keep the bid, otherwise choose for them.
+function timeout(room,uid,cards){return room.hand.phase==='auction'?(room.hand.finalBid?{type:'bid',keep:true}:{type:'bid',pass:true}):decide(room,uid,cards);}
 return {decide,timeout,chooseCard,assess,handStrength};
 });

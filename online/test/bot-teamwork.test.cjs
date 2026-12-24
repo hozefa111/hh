@@ -79,3 +79,21 @@ for(const mode of [4,6])test(`${mode} players: no reported mistake in 60 complet
  A.deepEqual(mistakes(mode,60,1,B),clean);
  const old=mistakes(mode,60,1,Old);A(old.beatPartner>0&&old.raisedSelf>0,'the checker must see these mistakes in the previous bot');
 });
+// Fair play: rearranging every card the bot cannot see must never change its decision.
+for(const mode of [4,6])test(`${mode} players: bots decide the same whatever the hidden cards are`,()=>{
+ let now=1000,checked=0;
+ for(let seed=1;seed<=6;seed++){
+  let x=seed*104729+mode;const random=n=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return Math.floor(x/4294967296*n);};
+  let r=R.create({id:'fair'+seed,code:'ABCDEFGH',uid:'a',name:'A',playerId:'pa',mode},now);const step=(u,a,rnd=n=>n-1)=>{r=R.command(r,u,a,++now,rnd);};
+  for(let s=2;s<=mode;s++)step('a',{type:'bot',seat:s,botId:'bot_'+s});step('a',{type:'ready'},random);
+  while(R.active(r)){
+   const u=r.hand.turn,own=R.privateState(r,u).cards,action=B.decide(R.publicState(r),u,own);
+   const other=JSON.parse(JSON.stringify(r)),rest=Object.keys(other.hand.hands).filter(id=>id!==u),pool=R.shuffle(rest.flatMap(id=>other.hand.hands[id]),random);
+   for(const id of rest)other.hand.hands[id]=pool.splice(0,other.hand.hands[id].length);
+   if(other.hand.called&&!other.hand.revealed)other.hand.secret=rest[random(rest.length)];
+   A.deepEqual(B.decide(R.publicState(other),u,R.privateState(other,u).cards),action);checked++;
+   step(u,{...action,automatic:true,reason:'bot'});
+  }
+ }
+ A(checked>200);
+});

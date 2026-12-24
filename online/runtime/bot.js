@@ -83,7 +83,7 @@
     }
     return assess(room, uid, cards)[0].card;
   }
-  const DEALS = 40, PLAN_DEALS = 24, MARGIN = 0.03, CONFIDENT = 0.5, BIDDER_TRUMP = 3;
+  const WORK = 7e3, PLAN_DEALS = 24, CALL_DEALS = 40, MARGIN = 0.03, CONFIDENT = 0.5, BIDDER_TRUMP = 3;
   const SPAN = R.RANKS.length, CODE = {}, NAME = [], POINTS = [];
   R.SUITS.forEach((suit, s) => R.RANKS.forEach((rank, r) => {
     const code = s * SPAN + r;
@@ -363,7 +363,8 @@
       return ((_a = h.captured) == null ? void 0 : _a[id]) || 0;
     });
     let deals = 0;
-    for (let d = 0; d < DEALS; d++) {
+    const sample = Math.max(14, Math.min(48, Math.round(WORK / (options.length * v.tricksLeft * n))));
+    for (let d = 0; d < sample; d++) {
       const result = fill(deal);
       if (!result) continue;
       deals++;
@@ -447,7 +448,7 @@
     return [trumps[0], sides[0]].some((c) => c !== void 0 && plan.chance(trump, c, direct, bid) >= CONFIDENT);
   }
   function choosePartners(room, uid, cards) {
-    const plan = planner(room, uid, cards, DEALS), trump = R.SUITS.indexOf(room.hand.trump), direct = room.mode === 6 ? directSeat(plan.v) : -1, { trumps, sides } = callOptions(plan.v, trump);
+    const plan = planner(room, uid, cards, CALL_DEALS), trump = R.SUITS.indexOf(room.hand.trump), direct = room.mode === 6 ? directSeat(plan.v) : -1, { trumps, sides } = callOptions(plan.v, trump);
     let called = -1, best = -1;
     for (const c of /* @__PURE__ */ new Set([...trumps, ...sides, ...cards.includes("3S") ? [] : [CODE["3S"]]])) {
       const chance = plan.chance(trump, c, direct, room.hand.bid);
@@ -516,7 +517,7 @@
     throw new Error("No bot action available");
   }
   function timeout(room, uid, cards) {
-    return room.hand.phase === "auction" ? room.hand.finalBid ? { type: "bid", keep: true } : { type: "bid", pass: true } : { type: "play", card: chooseCard(room, uid, cards) };
+    return room.hand.phase === "auction" ? room.hand.finalBid ? { type: "bid", keep: true } : { type: "bid", pass: true } : decide(room, uid, cards);
   }
   return { decide, timeout, chooseCard, assess, handStrength };
 });

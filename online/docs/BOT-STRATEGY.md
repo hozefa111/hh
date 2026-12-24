@@ -1,4 +1,55 @@
-# Normal bot intelligence upgrade
+# Computer players
+
+`online/shared/bot.js` is the source. `online/build.cjs` writes the server copy (`functions/online/shared`) and the
+WebView copy (`online/runtime`). Bots run on the game server, so a new policy goes live with a **server** deployment;
+a new APK alone does not change them.
+
+**Fair play:** a bot receives `publicState(room)` and its own cards, nothing else. `bot-teamwork.test.cjs` rearranges
+every hidden card at every decision of whole hands and checks that the bot's choice never changes.
+
+## Look-ahead policy (Normal)
+
+1. **Card play.** The bot imagines deals that fit what its seat can see: cards already played, hand sizes, suits a
+   player has shown they lack, and who may hold the called card. It plays each deal out with quick rules and prefers
+   the card that most often wins the contract for its own side.
+2. **Rules that always hold once a trick is certain:** never beat a trick your own side already has, give it points,
+   never give the other side points while holding a cheaper card, always take a trick worth 20 or more.
+3. **The usual play stands** (the older rule-of-thumb policy, described below) unless looking ahead shows a clear and
+   repeatable gain. It is also the fallback if the look-ahead ever fails, so a bot always moves.
+4. **Hidden partner.** Until the called card is shown only its holder knows the team. Other bots weigh it by play:
+   feeding the bidder hints at a partner, beating the bidder does not. They can still guess wrong, as people do.
+5. **Bidding.** Raise only when the contract would be made in at least half of the imagined deals. Never raise a bid
+   that nobody opposed. The called card is the highest missing trump unless another call is clearly better. With six
+   players the direct partner is the seat that bid most, otherwise the opposite seat.
+
+Easy keeps its simple low-card play, but no longer raises its own unopposed bid either.
+
+### Measurements (December 2026, Node 22, synthetic deals)
+
+Compared with the policy shipped with v2.8.0 (`test/fixtures/bot-v280.cjs`):
+
+| Same deals, same contract | 4 players | 6 players |
+|---|---:|---:|
+| Contract made by old bidding team against old defenders | 52.9% | 53.7% |
+| Contract made by **new** bidding team against old defenders | 80.5% | 75.7% |
+| Contract made by old bidding team against **new** defenders | 42.3% | 49.0% |
+
+| Mistakes per 100 hands (last seat, team known to the bot) | Old, 4 / 6 players | New |
+|---|---:|---:|
+| Beat a trick its own partner already had | 7.4 / 3.6 | 0 |
+| Gave the other team points while holding a cheaper card | 1.6 / 0.7 | 0 |
+| Raised its own unopposed bid | 32.4 / 50.7 | 0 |
+
+Sharing a table in complete games, a new bot scored 61 ± 5 more points per hand than an old one with four players and
+32 ± 4 more with six. These are self-play results on synthetic deals, not a rating against people.
+
+Work is limited by counts, not by a clock (Workers freeze timers while code runs): about 0.3 ms per decision, 5–7 ms
+for the first one after a cold start.
+
+# Rule-of-thumb policy (starting point and fallback)
+
+The notes below describe the earlier policy that is now the starting point of every card decision.
+
 
 ## Scope and root causes
 
