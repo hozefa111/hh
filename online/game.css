@@ -237,12 +237,23 @@ body.room-lobby header,body:not(.live-game) header{padding-top:4px;padding-botto
 .lobby-main .room-head{padding:4px 0 12px;align-items:center}.lobby-main .room-head h1{margin:4px 0;font-size:23px}.lobby-main .room-head p{margin:3px 0}
 .lobby-main .room-head p:not(.room-code){display:none}
 .lobby-main .room-actions{flex-direction:column;align-items:stretch;flex:none}.lobby-main .room-actions button{min-height:42px;padding:8px 14px}
-.lobby-main .seat-card{display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:11px;align-items:center;text-align:left;padding:11px 12px;border-radius:16px}
+.lobby-main .seat-card{display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:11px;align-items:center;align-content:center;text-align:left;padding:11px 12px;border-radius:16px;word-break:normal;overflow-wrap:break-word}
 .lobby-main .seat-card .avatar{grid-column:1;grid-row:1/4;width:40px;height:40px;font-size:18px;margin:0}
 .lobby-main .seat-card .seat-number{grid-column:2;margin:0;font-size:10px;letter-spacing:1px}
-.lobby-main .seat-card h3{grid-column:2;margin:1px 0;font-size:15px;line-height:1.2}.lobby-main .seat-card .badge{display:none}
+.lobby-main .seat-card h3{grid-column:2;margin:1px 0;font-size:15px;line-height:1.2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.lobby-main .seat-card .badge{display:none}
 .lobby-main .seat-card p{grid-column:2;margin:0;font-size:12px;line-height:1.3}
-.lobby-main .seat-card button{grid-column:1/3;width:100%;margin-top:9px;min-height:44px}
+/* While seats are free: one line per seat, with its buttons on the right. */
+.lobby-main .lobby-seats.open{grid-template-columns:minmax(0,1fr);gap:8px}
+.lobby-main .open .seat-card{grid-template-columns:36px minmax(0,1fr) auto;column-gap:10px;padding:8px 10px 8px 12px;min-height:60px}
+.lobby-main .open .seat-card .avatar{grid-row:1/3;width:36px;height:36px;font-size:16px}
+.lobby-main .open .seat-card .seat-number{grid-row:1;align-self:end}.lobby-main .open .seat-card h3{grid-row:2;align-self:start;font-size:14.5px;-webkit-line-clamp:1}
+.lobby-main .seat-card.empty{background:#ffffff05}.lobby-main .empty .avatar{background:none;border:1px dashed #ffffff40;box-shadow:none;color:var(--muted)}.lobby-main .empty h3{color:var(--muted);font-weight:600}
+.lobby-main .open .seat-card p,.lobby-main .seat-actions{grid-column:3;grid-row:1/3;text-align:right}
+.lobby-main .seat-actions{display:flex;gap:7px}.lobby-main .seat-actions button{min-height:44px;margin:0;padding:6px 12px;font-size:12px;white-space:nowrap}
+@media(max-width:359px){.lobby-main .seat-card{grid-template-columns:32px minmax(0,1fr);column-gap:9px;padding:10px}.lobby-main .seat-card .avatar{width:32px;height:32px;font-size:15px}.lobby-main .seat-card h3{font-size:13px}.lobby-main .open .seat-card{grid-template-columns:32px minmax(0,1fr) auto;padding:8px}.lobby-main .open .seat-card .avatar{width:32px;height:32px}.lobby-main .seat-actions{gap:5px}.lobby-main .seat-actions button{padding:6px 9px;font-size:11.5px}}
+@media(min-width:651px){.lobby-main .lobby-seats.open{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.lobby-main .lobby-seats~.toolbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:9px}
+@media(max-width:650px){.lobby-main .lobby-seats~.toolbar>:last-child:nth-child(odd){grid-column:1/-1}}
 .lobby-main .toolbar{margin:14px 0}.lobby-ready{background:#13271f}
 .lobby-main .result{margin:0 0 14px;padding:15px 16px}.lobby-main .result h2{margin:4px 0 6px}.lobby-main .result p{margin:0;font-size:13px;line-height:1.45}
 .lobby-main .result-grid{display:block;margin-top:10px}

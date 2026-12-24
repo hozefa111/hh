@@ -13,7 +13,8 @@ const {chromium}=require('playwright'),R=require('../shared/engine'),A=require('
    // Real touch stream rather than assigning scrollTop to prove gesture scrolling.
    const cdp=await page.context().newCDPSession(page);await page.evaluate(()=>scrollTo(0,0));const from=height*.68,to=height*.25;
    for(let n=0;n<3;n++){await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:width*.45,y:from}]});for(let i=1;i<=18;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:width*.45,y:from+(to-from)*i/18}]});await page.waitForTimeout(16);}await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(120);}
-   A(await page.evaluate(()=>scrollY>80));report.checks.push(`${width}x${height}, ${mode} seats: repeated native browser touch drags scroll vertically`);
+   // A lobby that already fits the screen has nothing to scroll; small screens must still move.
+   const moved=await page.evaluate(()=>({by:scrollY,room:document.documentElement.scrollHeight-innerHeight}));A(moved.by>Math.min(80,moved.room-2),JSON.stringify(moved));if(height<600)A(moved.by>80,JSON.stringify(moved));report.checks.push(`${width}x${height}, ${mode} seats: repeated native browser touch drags scroll vertically`);
    A(await page.evaluate(()=>{room.paused=true;renderNow();return document.querySelector('[data-action=ready]').disabled&&!document.body.classList.contains('live-game');}));
    await page.evaluate(()=>{room.paused=false;room.members.owner.connected=false;renderNow();});A(await page.locator('[data-action=ready]').isDisabled());
    await page.evaluate(()=>{room.status='stopped';renderNow();});A.equal(await page.locator('.lobby-ready').count(),0);
