@@ -45,7 +45,7 @@ main.live-main{--hand-card-height:70px;--hand-gap:5px;--hand-row:calc(2 * var(--
 .live-main .room-head h1{font-size:15px;line-height:1.2;letter-spacing:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .live-main .room-actions{flex:none;gap:5px;flex-wrap:nowrap}
 .live-main .room-actions button{min-height:32px;padding:3px 12px;font-size:12px;border-radius:9px}
-.live-main .game-meta{grid-area:meta;padding:3px 8px;border-radius:9px;gap:6px}
+.live-main .game-meta{grid-area:meta;grid-template-columns:1fr 1.5fr .6fr;padding:3px 8px;border-radius:9px;gap:6px}
 .live-main .game-meta span{font-size:9px;letter-spacing:.3px;min-width:0;overflow:hidden}
 .live-main .game-meta b{font-size:13px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .live-main .partner-status{grid-area:partner;margin:0;padding:1px 8px;justify-content:center;border-radius:7px;gap:0;min-width:0;line-height:15px}
@@ -181,7 +181,6 @@ main.live-main{--hand-card-height:70px;--hand-gap:5px;--hand-row:calc(2 * var(--
 
 /* Public move playback: identify the seat and keep every trick card readable. */
 .table-seat.just-played{border-color:#f3d47f;box-shadow:0 0 0 2px #f3d47f80,0 0 16px #f3d47f35}
-.played-card.just-played .face{outline:2px solid #f3d47f;outline-offset:1px}
 
 /* Final choice uses a full-size text control, separate from the +/- buttons. */
 .live-main #bid .action-bar>[data-action="keep-bid"]{flex:1.7;padding:3px;font-size:10px;line-height:12px}
@@ -191,10 +190,10 @@ main.live-main{--hand-card-height:70px;--hand-gap:5px;--hand-row:calc(2 * var(--
 
 /* Played cards lie in front of the player who played them, like at a real table.
    --cw/--ch: card size. --rx/--ry: distance from the middle. --qy: height of the side cards at a six-seat table. */
-.live-main .centre-trick,.trick-flight{--cw:46px;--ch:64px;--rx:58px;--ry:27px;--qy:0px}
-.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:40px;--ch:53px;--rx:46px;--ry:28px;--qy:28px}
-@media(min-height:780px){.live-main .centre-trick,.trick-flight{--cw:54px;--ch:75px;--rx:66px;--ry:33px}.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:47px;--ch:63px;--rx:54px;--ry:34px;--qy:33px}}
-@media(min-height:840px){.live-main .centre-trick,.trick-flight{--cw:58px;--ch:81px;--rx:69px;--ry:46px}.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:50px;--ch:69px;--rx:57px;--ry:45px;--qy:38px}}
+.live-main .centre-trick,.trick-flight{--cw:39px;--ch:55px;--rx:51px;--ry:25px;--qy:0px}
+.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:35px;--ch:47px;--rx:43px;--ry:25px;--qy:25px}
+@media(min-height:780px){.live-main .centre-trick,.trick-flight{--cw:43px;--ch:60px;--rx:57px;--ry:30px}.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:39px;--ch:53px;--rx:48px;--ry:30px;--qy:28px}}
+@media(min-height:840px){.live-main .centre-trick,.trick-flight{--cw:46px;--ch:64px;--rx:60px;--ry:36px}.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:41px;--ch:56px;--rx:51px;--ry:36px;--qy:31px}}
 @media(max-height:660px){.live-main .centre-trick,.trick-flight{--cw:35px;--ch:47px;--rx:47px;--ry:12px}.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:31px;--ch:38px;--rx:36px;--ry:17px;--qy:19px}}
 .live-main .centre-trick{display:block;width:0;height:0;transform:none;top:50%;left:50%}
 .live-main .played-card,.flight-card{position:absolute;width:var(--cw);height:var(--ch);left:calc(var(--dx) * var(--rx) - var(--cw) / 2);top:calc(var(--dy) * (var(--sy) * var(--qy) + (1 - var(--sy)) * var(--ry)) - var(--ch) / 2)}
@@ -206,7 +205,7 @@ main.live-main{--hand-card-height:70px;--hand-gap:5px;--hand-row:calc(2 * var(--
 .live-main .played-card .face small,.trick-flight .flight-card .face small,.live-main .automatic .face:after{display:none}
 .live-main .played-card>small{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);margin:0}
 .live-main .played-card.just-played{z-index:3}.live-main .played-card.leading{z-index:2}
-.live-main .played-card.leading .face{box-shadow:0 0 0 3px #ffd66c,0 0 16px #ffd66c88,0 5px 12px #0009}
+.live-main .played-card.leading .face{box-shadow:0 0 0 2.5px #ffd66c,0 0 12px #ffd66c66,0 5px 12px #0009}
 
 /* The table itself: green cloth with light from above and a wooden rim. */
 .live-main .felt{border:6px solid #6d4c28;background:radial-gradient(ellipse at 50% 38%,#31845d 0,#1f6446 42%,#124632 72%,#0c3526 100%);box-shadow:0 0 0 1px #2a1b0d,0 0 0 2px #a9814a66,inset 0 0 0 2px #1d120899,inset 0 3px 18px #0009,0 10px 22px #0009}
@@ -230,6 +229,6 @@ body.room-lobby header,body:not(.live-game) header{padding-top:4px;padding-botto
  .live-main .turn-bar{padding:0 9px}.live-main .last-trick,.live-main .hand-hint{grid-area:table;align-self:start;justify-self:center;z-index:4;padding:0 8px;border-radius:8px;background:#08140fe0}
  .live-main .live-tools button{min-height:30px;height:30px}
  .live-main .hand-card .face b{font-size:14px;top:3px;left:4px}.live-main .hand-card .face i{font-size:23px}
- .live-main .centre-trick,.trick-flight{--cw:42px;--ch:58px;--rx:54px;--ry:22px;--qy:0px}
+ .live-main .centre-trick,.trick-flight{--cw:37px;--ch:51px;--rx:49px;--ry:22px;--qy:0px}
  .live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:36px;--ch:48px;--rx:42px;--ry:25px;--qy:25px}
 }
