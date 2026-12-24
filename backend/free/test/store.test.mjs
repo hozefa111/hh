@@ -27,7 +27,7 @@ async function fixture(mode){
  let serial=0,now=100000;
  const service=new S.GameService(store,{id:()=> 'identifier_'+(++serial),code:()=> 'ABCDEFGH',clock:()=>now,random:n=>serial++%n});
  const who={uid:'admin',admin:true},{roomId}=await service.create(who,{playerId:'pa',mode});
- const send=(uid,action,extra={})=>service.execute({uid,admin:uid==='admin'},{roomId,revision:rooms.get(roomId).revision,action,commandId:'command_'+(++serial),...extra});
+ const send=(uid,action,extra={})=>service.execute({uid,admin:uid==='admin'},{roomId,revision:rooms.get(roomId).revision,action,commandId:'command_'+(++serial),...(action.type==='join'?{code:rooms.get(roomId).code}:{}),...extra});
  return {memory,db,store,rooms,service,roomId,who,send,time:v=>now=v};
 }
 for(const mode of [4,6])test(`${mode}-seat REST adapter completes repeated hands with exact-once unified scores and private projections`,async()=>{

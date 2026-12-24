@@ -22,3 +22,6 @@ Android reads these endpoints without requiring login. It does not sign viewers
 in anonymously. Legacy Firebase online sessions use their existing atomically
 saved public rounds through normal tracker synchronization, avoiding a second,
 member-only room listener. Firebase rules and scoring remain unchanged.
+
+Because these standings expose room ids, a room id alone never admits anyone: a new
+participant must send the room code. Existing participants reconnect without it.

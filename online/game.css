@@ -185,3 +185,6 @@ body.live-game.bidding{--phase-height:92px}
 
 /* Final choice uses a full-size text control, separate from the +/- buttons. */
 .live-main #bid .action-bar>[data-action="keep-bid"]{flex:1.7;padding:3px;font-size:10px;line-height:12px}
+/* Small phones: the chosen bid stays readable and the top line is not cut off. */
+@media(max-width:345px){.live-main #bid .action-bar>label{flex:0 0 64px}}
+@media(max-height:620px){.live-main .game-meta{padding:1px 8px}.live-main .game-meta b{line-height:13px;margin-top:0}}
