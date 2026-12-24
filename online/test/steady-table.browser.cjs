@@ -1,0 +1,13 @@
+// The table must keep one size and place through a whole hand. It used to jump 4 or 5 times
+// because buttons, partner text and card rows changed the space left for it.
+const {chromium}=require('playwright'),fs=require('fs'),path=require('path');const A=require('assert/strict'),ROOT=path.resolve(__dirname,'..');
+const R=require('../shared/engine.js'),B=require('../shared/bot.js');const names=['Huzefa','Ali','Murtaza','Burhanuddin','Taher','Yusuf'];
+(async()=>{const b=await chromium.launch({args:['--no-sandbox']});for(const [w,h]of [[360,640],[360,740],[393,851],[412,915],[740,340]])for(const mode of [4,6]){
+ const p=await (await b.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true})).newPage();await p.route('**/*',r=>{const u=new URL(r.request().url());if(u.hostname==='appassets.androidplatform.net'&&u.pathname.startsWith('/assets/kali/')){const f=path.join(ROOT,u.pathname.slice(13));return fs.existsSync(f)?r.fulfill({path:f}):r.fulfill({status:404});}return r.abort();});
+ await p.goto('https://appassets.androidplatform.net/assets/kali/index.html');await p.waitForFunction(()=>typeof renderNow==='function');
+ let n=0,now=Date.now();let r=R.create({id:'cf2_'+'a'.repeat(32),code:'V2ABCDEF',uid:'u1',playerId:'p1',name:names[0],sessionName:'Friday night',mode},now);const send=(u,a)=>r=R.command(r,u,a,now,k=>(n++*7+3)%k);
+ for(let s=2;s<=mode;s++){send('u'+s,{type:'join',playerId:'p'+s,name:names[s-1]});send('u'+s,{type:'claimSeat',seat:s});}for(let s=2;s<=mode;s++)send('u'+s,{type:'ready'});send('u1',{type:'ready'});
+ const sizes={},who='u1';const shot=async()=>{const label=r.hand.phase+(r.hand.turn===who?' mine':' other');const v=await p.evaluate(({pub,own_,uid})=>{clearCollection();window.KALI_NATIVE_PENDING=false;user={uid,getIdToken:async()=>'x'};room=pub;previous=pub;own=own_;connectionReady=true;busy=false;uncertainCommand=null;reduced=true;error='';renderNow();const f=document.querySelector('.felt').getBoundingClientRect(),c=document.querySelector('.trick-card,.played-card,.trick .card');return Math.round(f.width)+'x'+Math.round(f.height)+'@'+Math.round(f.top);},{pub:R.publicState(r),own_:R.privateState(r,who),uid:who});(sizes[label]=sizes[label]||new Set()).add(v);};
+ let g=0;await shot();while(R.active(r)&&g++<200){const u=r.hand.turn;send(u,{...B.decide(R.publicState(r),u,R.privateState(r,u).cards),automatic:true});if(R.active(r))await shot();}
+ const all=new Set(Object.values(sizes).flatMap(s=>[...s]));A.equal(all.size,1,`${w}x${h} with ${mode} players: ${[...all].join(', ')}`);await p.context().close();}
+ await b.close();console.log(JSON.stringify({checks:'table keeps one size in every phase on 5 screens, 4 and 6 players'}));})().catch(e=>{console.error(e);process.exit(1);});
