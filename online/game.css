@@ -285,11 +285,11 @@ body.room-lobby header,body:not(.live-game) header{padding-top:4px;padding-botto
  .live-main .felt{height:100%;width:auto;aspect-ratio:23/10;max-width:100%;margin:0 auto}
  .live-main .hand-fan{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:var(--hand-card-width);width:max-content}
  .live-main .hand-card .face b{font-size:calc(var(--hand-card-height) * .2);top:6px;left:8px}.live-main .hand-card .face i{font-size:calc(var(--hand-card-height) * .38)}.live-main .hand-card .face small{font-size:11px;bottom:6px;right:7px}
- .live-main .table-seat{width:108px;padding:5px 6px}.live-main .table-seat strong{font-size:14px;line-height:17px;letter-spacing:0}.live-main .table-seat small,.live-main .table-seat>span{font-size:11px;line-height:14px}
+ .live-main .table-seat{width:108px;padding:3px 6px}.live-main .table-seat strong{font-size:14px;line-height:15px;letter-spacing:0}.live-main .table-seat small,.live-main .table-seat>span{font-size:11px;line-height:12px;margin-top:0}
  .live-main .centre-trick,.trick-flight{--cw:48px;--ch:66px;--rx:70px;--ry:34px;--qy:0px}.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:42px;--ch:58px;--rx:56px;--ry:30px;--qy:31px}
  .live-main .phase-area{width:100%;max-width:680px;justify-self:center}.live-main .last-trick,.live-main .hand-hint{font-size:13px}
 }
 @media(min-width:900px) and (min-height:860px){
- .live-main .table-seat{width:136px}.live-main .table-seat strong{font-size:16px;line-height:20px}.live-main .table-seat small,.live-main .table-seat>span{font-size:12px;line-height:15px}
+ .live-main .table-seat{width:136px;padding:5px 6px}.live-main .table-seat strong{font-size:16px;line-height:20px}.live-main .table-seat small,.live-main .table-seat>span{font-size:12px;line-height:15px}
  .live-main .centre-trick,.trick-flight{--cw:70px;--ch:96px;--rx:98px;--ry:50px}.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:62px;--ch:85px;--rx:80px;--ry:45px;--qy:45px}
 }
