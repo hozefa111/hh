@@ -1,0 +1,19 @@
+name: Safari and live table check
+on: {push: {branches: [claude/diagnose-safari]}}
+permissions: {contents: read}
+jobs:
+  live:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy: {fail-fast: false, matrix: {round: [1, 2]}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm ci --no-audit --no-fund && npm ci --prefix backend/free --no-audit --no-fund && npm run build --prefix backend/free
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
+          sleep 1
+          for t in cloud-socket-recovery pending-recovery card-double-tap card-playback; do s=$(date +%s); node online/test/$t.browser.cjs > $t.log 2>&1 && echo "LIVE ok $t $(($(date +%s)-s))s" || { echo "LIVE FAILED $t $(($(date +%s)-s))s"; head -c 3000 $t.log; }; done
+          cd backend/free && node --test test/live-client.test.mjs 2>&1 | grep -E "^(not )?ok|^# (pass|fail)|error:" | head -20
