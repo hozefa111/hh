@@ -49,16 +49,22 @@ const HOOK=`;(()=>{const real=firebase.auth,wrapped=(...a)=>{const x=real(...a);
   const end=await page.evaluate(()=>({sum:Object.values(room.lastResult.captured).reduce((a,b)=>a+b,0),changes:room.lastResult.scoreChanges,rows:document.querySelectorAll('.result-grid>div').length,note:document.querySelector('.lobby-ready').innerText,leaks,decisions}));
   A.equal(end.sum,250);A.equal(end.rows,mode);A.match(end.note,/Deal next hand/);A.deepEqual(end.leaks,[],'computers see only the public table and their own cards');A.ok(end.decisions>5);
   await page.click('[data-action="history"]');await page.clock.runFor(100);A.match(await page.textContent('main'),/Hand 1 · Contract (won|lost)/);
+  A.equal(await page.evaluate(()=>window.kaliKeepAwake()),false,'practice may let the phone sleep');
   await page.click('[data-action="ready"]');await page.clock.runFor(200);A.equal(await page.evaluate(()=>room.handNumber),2,'the next hand is dealt');
   // Android Back goes to the start page, and the game stays saved.
   A.equal(await page.evaluate(()=>window.kaliBack()),true);await page.clock.runFor(100);
   A.deepEqual(await page.evaluate(()=>[room,solo,uid(),document.body.classList.contains('practice'),window.kaliBack()]),[null,null,'someone',false,false]);
   A.match(await page.textContent('.practice-continue'),/hand 2/);
+  // "Join" is still on its way while a practice game is opened: the real table takes over, cleanly.
+  await page.click('[data-action="practice-resume"]');await page.clock.runFor(100);const waiting=await page.evaluate(()=>localStorage.getItem('kaliPractice'));
+  await page.evaluate(()=>{historyOpen=true;enter('cf2_'+'b'.repeat(32)).catch(()=>{});});await page.clock.runFor(100);
+  A.deepEqual(await page.evaluate(()=>[solo,soloTimer,uid(),subscribedRoomId,document.body.classList.contains('practice'),historyOpen]),[null,null,'someone','cf2_'+'b'.repeat(32),false,false]);
+  await page.evaluate(()=>leaveRoomView());await page.clock.runFor(100);A.equal(await page.evaluate(()=>localStorage.getItem('kaliPractice')),waiting,'the practice game is still saved');
   // A new game asks first; ending deletes only the practice game.
   await page.click(`[data-action="practice-${mode}"]`);await page.click('[data-choice="cancel"]');await page.clock.runFor(100);A.equal(await page.evaluate(()=>room),null);
   await page.click('[data-action="practice-resume"]');await page.clock.runFor(100);await page.click('[data-action="practice-end"]');await page.click('[data-choice="confirm"]');await page.clock.runFor(100);
   A.deepEqual(await page.evaluate(()=>[room,localStorage.getItem('kaliPractice'),!!document.querySelector('.practice-continue')]),[null,null,false]);
-  A.deepEqual(errors,[]);A.ok(server().length>0,'the sign-in itself does reach out, so this check can see requests');A.deepEqual(outside.filter(x=>/practice|"action"|bot_/i.test(x)),[],'no practice move or score is ever sent');report.push(`${mode} players: whole hands, reload, late sign-in, no clock, nothing sent, Back, end`);await context.close();
+  A.deepEqual(errors,[]);A.ok(server().length>0,'the sign-in itself does reach out, so this check can see requests');A.deepEqual(outside.filter(x=>/practice|"action"|bot_/i.test(x)),[],'no practice move or score is ever sent');report.push(`${mode} players: whole hands, reload, late sign-in, no clock, nothing sent, Back, a late join, end`);await context.close();
  }));
  // A damaged save must never block the page.
  const errors=[],context=await browser.newContext(),page=await open(context,errors,[]);await page.evaluate(()=>localStorage.setItem('kaliPractice','{"v":1,"room":{"members":{}}}'));await page.reload();await page.waitForFunction(()=>typeof renderNow==='function');await page.clock.runFor(200);
