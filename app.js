@@ -401,6 +401,48 @@ function getGameRounds() {
 }
 
 // =============================================
+// MAIN SCORE / COMPUTER SCORE
+// =============================================
+
+// A round belongs to the computer score when a computer held at least one seat of an online table. Same rule as
+// in the Android app (ScoreKind.java). Display only: saved rounds never change, both scores add up to the old total.
+let showComputerScores = false;
+const computerRounds = new WeakMap();
+
+function isComputerRound(round) {
+    if (!computerRounds.has(round)) {
+        const bot = id => String(id || '').startsWith('bot_');
+        const list = value => Array.isArray(value) ? value : [];
+        computerRounds.set(round, round.source === 'online' && (
+            list(round.participants).some(p => p && (p.kind === 'bot' || bot(p.playerId))) ||
+            list(round.participantIds).some(bot) || Object.keys(round.scoreChanges || {}).some(bot)));
+    }
+    return computerRounds.get(round);
+}
+
+function getScoredRounds(computer = showComputerScores) {
+    return getGameRounds().filter(r => isComputerRound(r) === computer);
+}
+
+function scoreKindName(computer) {
+    return computer ? 'vs Computer' : 'Main';
+}
+
+function scoreKindTag(round) {
+    return isComputerRound(round) ? ' \u2022 vs Computer' : '';
+}
+
+function scoreKindBarHTML() {
+    return `<div class="tab-bar score-kind-bar" role="group" aria-label="Main or computer score">${[false, true].map(computer =>
+        `<button class="tab-pill ${computer === showComputerScores ? 'active' : ''}" aria-pressed="${computer === showComputerScores}" onclick="setScoreKind(${computer})">${scoreKindName(computer)}</button>`).join('')}</div>`;
+}
+
+window.setScoreKind = function(computer) {
+    showComputerScores = computer;
+    renderCurrentView();
+};
+
+// =============================================
 // SCORE CALCULATION
 // =============================================
 
@@ -471,9 +513,8 @@ function filterByDate(roundsList, filterType, startDate, endDate) {
     });
 }
 
-function getFilteredGameRounds() {
-    const gameRounds = getGameRounds();
-    return filterByDate(gameRounds, ranksDateFilter, customRangeStart, customRangeEnd);
+function getFilteredGameRounds(computer = showComputerScores) {
+    return filterByDate(getScoredRounds(computer), ranksDateFilter, customRangeStart, customRangeEnd);
 }
 
 // =============================================
@@ -531,9 +572,11 @@ function computeAllPlayerStats(filteredRounds,roster=players) {
     return stats;
 }
 
-function getLifetimeBalance(playerId) {
+// The main balance keeps including settlements; those are never computer rounds.
+function getLifetimeBalance(playerId, computer = false) {
     let balance = 0;
     rounds.forEach(r => {
+        if (isComputerRound(r) !== computer) return;
         if (r.scoreChanges && r.scoreChanges[playerId] !== undefined) {
             balance += r.scoreChanges[playerId];
         }
@@ -768,15 +811,23 @@ function renderDashboard() {
     const active = getActivePlayers();
     const gameRounds = getGameRounds();
 
+    let kindBar = document.getElementById('home-score-kind');
+    if (!kindBar) {
+        kindBar = document.createElement('div');
+        kindBar.id = 'home-score-kind';
+        document.querySelector('#view-home .stats-grid').before(kindBar);
+    }
+    kindBar.innerHTML = scoreKindBarHTML();
+
     document.getElementById('stat-active-players').textContent = active.length;
-    document.getElementById('stat-total-rounds').textContent = gameRounds.length;
+    document.getElementById('stat-total-rounds').textContent = getScoredRounds().length;
 
     let totalMoney = 0;
     let topWinner = null;
     let topBal = 0;
 
     active.forEach(p => {
-        const bal = getLifetimeBalance(p.id);
+        const bal = getLifetimeBalance(p.id, showComputerScores);
         if (bal > 0) totalMoney += bal;
         if (bal > topBal) { topBal = bal; topWinner = p; }
     });
@@ -806,7 +857,7 @@ function renderDashboard() {
         html += `<div class="activity-item" style="animation: slideIn 0.3s ease ${i * 0.05}s both">
             <div>
                 <div class="activity-desc">Bid ${round.bid} \u2022 ${resultText}</div>
-                <div class="activity-time">Hukum: ${hName} \u2022 ${formatDateTime(round.timestamp)}</div>
+                <div class="activity-time">Hukum: ${hName} \u2022 ${formatDateTime(round.timestamp)}${scoreKindTag(round)}</div>
             </div>
         </div>`;
     });
@@ -1230,6 +1281,13 @@ function showSessionSummaryModal(data) {
 // RENDER: PLAYERS
 // =============================================
 
+function playerScoreHTML(playerId) {
+    const score = (value, size) => `<span class="player-score ${size} ${value > 0 ? 'text-success' : (value < 0 ? 'text-danger' : '')}">${value >= 0 ? '+' : ''}${value}</span>`;
+    const main = getLifetimeBalance(playerId);
+    if (!getScoredRounds(true).some(r => (r.playerIds || []).includes(playerId))) return score(main, '');
+    return `<div class="player-scores"><small>Main</small>${score(main, 'md')}<small>vs Computer</small>${score(getLifetimeBalance(playerId, true), 'sm')}</div>`;
+}
+
 function renderPlayers() {
     const pl = document.getElementById('players-list');
     const inaPl = document.getElementById('inactive-players-list');
@@ -1242,9 +1300,6 @@ function renderPlayers() {
         pl.innerHTML = '<p class="empty-state"><i class="fa-solid fa-user-plus" style="font-size:2rem; display:block; margin-bottom:0.5rem;"></i>Add players above to start!</p>';
     } else {
         pl.innerHTML = active.map(p => {
-            const bal = getLifetimeBalance(p.id);
-            const clr = bal > 0 ? 'text-success' : (bal < 0 ? 'text-danger' : '');
-
             // Inline edit mode
             if (editingPlayerId === p.id && isAdminUser) {
                 return `<div class="player-list-item" style="animation: slideIn 0.3s ease">
@@ -1261,20 +1316,20 @@ function renderPlayers() {
             }
 
             return `<div class="player-list-item" style="animation: slideIn 0.3s ease">
-                <div style="display:flex; align-items:center; gap:1rem;">
+                <div class="player-main" style="display:flex; align-items:center; gap:1rem;">
                     ${avatarHTML(p.name)}
                     <div class="player-info">
                         <span class="name">${sanitizeHTML(p.name)}</span>
                         <span class="stats">Active</span>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:0.5rem;">
-                    <span class="player-score ${clr}">${bal >= 0 ? '+' : ''}${bal}</span>
-                    ${isAdminUser ? `
+                <div class="player-side" style="display:flex; align-items:center; gap:0.5rem;">
+                    ${playerScoreHTML(p.id)}
+                    ${isAdminUser ? `<div class="player-tools" style="display:flex; gap:0.5rem;">
                         <button class="icon-btn" onclick="editPlayer('${p.id}')" title="Edit name"><i class="fa-solid fa-pen" style="color:var(--gold-primary);font-size:0.8rem"></i></button>
                         <button class="icon-btn" onclick="benchPlayer('${p.id}')" title="Bench"><i class="fa-solid fa-moon" style="color:var(--text-muted);font-size:0.9rem"></i></button>
                         <button class="icon-btn" onclick="removePlayer('${p.id}')" title="Remove"><i class="fa-solid fa-trash-can" style="color:var(--danger);font-size:0.85rem"></i></button>
-                    ` : ''}
+                    </div>` : ''}
                 </div>
             </div>`;
         }).join('');
@@ -1283,22 +1338,20 @@ function renderPlayers() {
     if (inactive.length > 0) {
         inaTitle.style.display = 'block';
         inaPl.innerHTML = inactive.map(p => {
-            const bal = getLifetimeBalance(p.id);
-            const clr = bal > 0 ? 'text-success' : (bal < 0 ? 'text-danger' : '');
             return `<div class="player-list-item" style="opacity:0.6">
-                <div style="display:flex; align-items:center; gap:1rem;">
+                <div class="player-main" style="display:flex; align-items:center; gap:1rem;">
                     ${avatarHTML(p.name)}
                     <div class="player-info">
                         <span class="name">${sanitizeHTML(p.name)}</span>
                         <span class="stats text-muted">Benched</span>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:0.5rem;">
-                    <span class="player-score ${clr}">${bal >= 0 ? '+' : ''}${bal}</span>
-                    ${isAdminUser ? `
+                <div class="player-side" style="display:flex; align-items:center; gap:0.5rem;">
+                    ${playerScoreHTML(p.id)}
+                    ${isAdminUser ? `<div class="player-tools" style="display:flex; gap:0.5rem;">
                         <button class="icon-btn text-success" onclick="restorePlayer('${p.id}')" title="Restore"><i class="fa-solid fa-rotate-left"></i></button>
                         <button class="icon-btn" onclick="removePlayer('${p.id}')" title="Remove"><i class="fa-solid fa-trash-can" style="color:var(--danger);font-size:0.85rem"></i></button>
-                    ` : ''}
+                    </div>` : ''}
                 </div>
             </div>`;
         }).join('');
@@ -1648,6 +1701,7 @@ function showRoundSharePrompt(round) {
 
 function renderRanks() {
     renderFilterBar('ranks-filter-bar');
+    document.getElementById('ranks-filter-bar').insertAdjacentHTML('afterbegin', scoreKindBarHTML());
 
     const container = document.getElementById('ranks-table-container');
     const filteredRounds = getFilteredGameRounds();
@@ -1659,7 +1713,7 @@ function renderRanks() {
     }
 
     if (filteredRounds.length === 0) {
-        container.innerHTML = '<p class="empty-state"><i class="fa-solid fa-calendar-xmark" style="font-size:2rem; display:block; margin-bottom:0.5rem;"></i>No rounds in this period.</p>';
+        container.innerHTML = `<p class="empty-state"><i class="fa-solid fa-calendar-xmark" style="font-size:2rem; display:block; margin-bottom:0.5rem;"></i>${showComputerScores ? 'No rounds against the computer in this period.' : 'No rounds in this period.'}</p>`;
         return;
     }
 
@@ -1739,6 +1793,13 @@ function renderPlayerProfile() {
 
     // Filter bar
     html += '<div id="profile-filter-bar" class="filter-bar"></div>';
+
+    // Both scores of the chosen period, whatever the switch shows
+    html += `<div class="both-scores">${[false, true].map(computer => {
+        const own = computeAllPlayerStats(getFilteredGameRounds(computer))[player.id] || {};
+        const points = own.totalScore || 0, played = own.roundsPlayed || 0;
+        return `<div><span>${computer ? 'Computer Score' : 'Main Score'}</span><strong class="${points > 0 ? 'text-success' : (points < 0 ? 'text-danger' : '')}">${points >= 0 ? '+' : ''}${points}</strong><small>${played} ${played === 1 ? 'round' : 'rounds'}</small></div>`;
+    }).join('')}</div>` + scoreKindBarHTML();
 
     // Stats cards
     html += `<div class="profile-stats-grid">
@@ -1825,7 +1886,7 @@ function renderPlayerProfile() {
     html += '<div class="profile-rounds-title">Round History</div>';
 
     if (playerRounds.length === 0) {
-        html += '<p class="empty-state">No rounds in this period.</p>';
+        html += `<p class="empty-state">${showComputerScores ? 'No rounds against the computer in this period.' : 'No rounds in this period.'}</p>`;
     } else {
         playerRounds.forEach(round => {
             const isHukum = round.hukumId === player.id;
@@ -1999,9 +2060,15 @@ window.openRoundDetailsPopup = function(roundId, playerId, type) {
                 </div>
             </div>
 
-            <div style="margin-bottom:1.2rem;">
-                <span style="display:block; font-size:0.8rem; color:var(--text-muted); margin-bottom:0.4rem; text-transform:uppercase; letter-spacing:0.5px;">Role</span>
-                <span style="font-size:1rem; font-weight:600;">${roleLabel}</span>
+            <div style="display:flex; justify-content:space-between; margin-bottom:1.2rem;">
+                <div>
+                    <span style="display:block; font-size:0.8rem; color:var(--text-muted); margin-bottom:0.4rem; text-transform:uppercase; letter-spacing:0.5px;">Role</span>
+                    <span style="font-size:1rem; font-weight:600;">${roleLabel}</span>
+                </div>
+                <div style="text-align:right;">
+                    <span style="display:block; font-size:0.8rem; color:var(--text-muted); margin-bottom:0.4rem; text-transform:uppercase; letter-spacing:0.5px;">Counts in</span>
+                    <span style="font-size:1rem; font-weight:600;">${isComputerRound(round) ? 'Computer score' : 'Main score'}</span>
+                </div>
             </div>
 
             ${!isHukum ? `
@@ -2074,7 +2141,7 @@ function renderHistory() {
                 </div>
             </div>
             <div class="history-card-body">
-                <div><span class="label">Hukum:</span> <strong>${sanitizeHTML(hName)}</strong> \u2022 <span class="label">Bid:</span> <strong>${round.bid}</strong></div>
+                <div><span class="label">Hukum:</span> <strong>${sanitizeHTML(hName)}</strong> \u2022 <span class="label">Bid:</span> <strong>${round.bid}</strong><span class="label" style="white-space:nowrap">${scoreKindTag(round)}</span></div>
                 <div><span class="label">Partners:</span> ${sanitizeHTML(partnerNames)}</div>
                 <div><span class="label">Non-Partners:</span> ${sanitizeHTML(nonPartnerNames)}</div>
             </div>
@@ -2347,7 +2414,7 @@ async function shareRoundData(round) {
             <div class="share-card-header">
                 <div class="share-card-brand">\uD83C\uDCB4 3 Patti PRO</div>
                 <div class="share-card-subtitle">Round Result</div>
-                <div class="share-card-date">\uD83D\uDCC5 ${formatDateTime(round.timestamp)}</div>
+                <div class="share-card-date">\uD83D\uDCC5 ${formatDateTime(round.timestamp)}${scoreKindTag(round)}</div>
             </div>
             <div class="share-card-divider"></div>
             <div class="share-card-section">
@@ -2412,7 +2479,7 @@ window.shareLeaderboard = async function() {
             <div class="share-card-header">
                 <div class="share-card-brand">\uD83C\uDCB4 3 Patti PRO</div>
                 <div class="share-card-subtitle">Rankings</div>
-                <div class="share-card-date">\uD83D\uDCC5 ${filterLabel} \u2022 ${formatDate(new Date())}</div>
+                <div class="share-card-date">\uD83D\uDCC5 ${scoreKindName(showComputerScores)} \u2022 ${filterLabel} \u2022 ${formatDate(new Date())}</div>
             </div>
             <div class="share-card-divider"></div>
             <div class="share-card-section" style="padding-top:4px;">
