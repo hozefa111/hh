@@ -1,0 +1,23 @@
+'use strict';
+// Several tables open at once: the start screen lists them first, opens the right one and keeps the list correct.
+const A=require('node:assert/strict'),{chromium}=require('playwright'),checks=[],errors=[];
+const cf=n=>'cf2_'+String(n).repeat(32),row=(n,sessionName,status,revision=1)=>({roomId:cf(n),code:'V2CODE'+n+n,sessionName,status,revision,transport:'cloudflare-v2'});
+(async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});try{
+ const p=await browser.newPage({viewport:{width:392,height:840},hasTouch:true});p.on('pageerror',e=>errors.push(e.message));await p.addInitScript(()=>localStorage.clear());
+ await p.goto('http://127.0.0.1:8765/online/index.html?emulator=1');await p.waitForFunction(()=>typeof loadTables==='function'&&!!document.getElementById('join'));await p.waitForTimeout(400);
+ const put=(rows,isAdmin=true)=>p.evaluate(([rows,isAdmin])=>{window.sent=[];window.answer=rows;api=async body=>{sent.push(body);if(body.operation==='liveRooms')return {rooms:answer};if(body.operation==='create')return {roomId:'cf2_'+'9'.repeat(32)};throw Error('Unexpected '+body.operation);};window.entered=[];enter=async id=>{entered.push(id);};user={uid:'me',getIdToken:async()=>'test'};admin=isAdmin;profiles=[{id:'p1',name:'Asha'},{id:'p2',name:'Bilal'}];room=null;memberships=[];cloudRooms=rows.slice();error='';renderNow();},[rows,isAdmin]);
+ const names=()=>p.locator('.open-tables .room-link strong').allInnerTexts();
+ await put([]);A.equal(await p.locator('.open-tables').count(),0);checks.push('no open table: no empty list');
+ await put([row(1,'Friday table','playing'),row(2,'<b>Family</b> table','lobby'),row(3,'Closed','stopped'),row(4,'Left','Removed')]);
+ A.deepEqual(await names(),['Friday table','<b>Family</b> table']);A.equal(await p.evaluate(()=>document.querySelector('main').firstElementChild.classList.contains('open-tables')),true);A.match(await p.locator('.open-tables').innerText(),/2[\s\S]*Hand running · Room V2CODE11[\s\S]*Waiting to start · Room V2CODE22/);checks.push('open tables come first with their state and code; closed ones are left out');
+ await p.locator('.open-tables .room-link').nth(1).tap();A.deepEqual(await p.evaluate(()=>entered),[cf(2)]);checks.push('each row opens its own table');
+ await p.locator('[data-action=new-table]').tap();await p.waitForFunction(()=>{const f=document.getElementById('create').getBoundingClientRect(),h=document.querySelector('header').getBoundingClientRect();return document.activeElement?.name==='sessionName'&&f.top>=h.bottom-1&&f.top<innerHeight/2;},null,{timeout:4000});checks.push('Create another table leads to the form');
+ await p.locator('#create select[name=playerId]').selectOption('p2');await p.locator('#create input[name=sessionName]').fill('Second table');await p.locator('#create button.gold').tap();await p.waitForFunction(()=>entered.length===2);A.equal(await p.evaluate(()=>sent.at(-1).playerId),'p2');
+ await put([row(1,'Friday table','playing')]);A.equal(await p.locator('#create select[name=playerId]').inputValue(),'p2');checks.push('the form remembers the player');
+ // Coming back: a table opened on another phone appears, one that was stopped there disappears.
+ await put([row(1,'Friday table','lobby',3),row(2,'Stopped elsewhere','lobby')]);await p.evaluate(rows=>{answer=rows;leaveRoomView();},[row(1,'Friday table','playing',2),row(5,'From my other phone','playing')]);await p.waitForFunction(()=>cloudRooms.some(r=>r.sessionName==='From my other phone'));await p.waitForTimeout(60);
+ A.deepEqual((await names()).sort(),['Friday table','From my other phone']);A.match(await p.locator('.open-tables').innerText(),/Friday table\s+Waiting to start/);checks.push('the list is right after coming back, and never older than what this phone knows');
+ await put([row(1,'Friday table','playing')],false);A.equal(await p.locator('.open-tables .room-link').count(),1);A.equal(await p.locator('[data-action=new-table]').count(),0);checks.push('players see their tables, only admins can create');
+ for(const width of [320,360,392,1200]){await p.setViewportSize({width,height:800});await put([row(1,'A very long session name for the whole family and friends '+'x'.repeat(24),'between'),row(2,'B','playing')]);A(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.open-tables button,.open-tables strong,.open-tables b')].every(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;})),'overflow at '+width);}checks.push('fits every screen');
+ A.deepEqual(errors,[]);console.log(JSON.stringify(checks));
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});

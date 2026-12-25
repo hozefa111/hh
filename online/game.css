@@ -185,3 +185,8 @@ body.live-game.bidding{--phase-height:92px}
 
 /* Final choice uses a full-size text control, separate from the +/- buttons. */
 .live-main #bid .action-bar>[data-action="keep-bid"]{flex:1.7;padding:3px;font-size:10px;line-height:12px}
+/* Open tables, first on the start screen */
+.open-tables{text-align:left;margin-top:0}.open-tables h2{margin:0 0 12px}.finished-note{text-align:center}#create{scroll-margin-top:92px}
+.open-tables .room-link{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:58px;padding:10px 16px}
+.open-tables .room-link span{display:grid;gap:4px;min-width:0}.open-tables .room-link strong{font-size:16px;overflow-wrap:anywhere}.open-tables .room-link small{font-size:13px;font-weight:500;color:var(--muted)}.open-tables .room-link b{color:var(--gold);flex:none}
+.open-tables [data-action="new-table"]{width:100%;min-height:50px}.open-tables p{margin:12px 0 0;font-size:13px;line-height:1.45}
