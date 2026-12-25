@@ -16,6 +16,8 @@ let cloudRooms = [], roomPendingExports = 0;
 let subscribedRoomId = null, loadingRoom = false, connectionReady = false, presenceRecovery = null, reconnectBusy = false;
 let user = null, admin = false, room = null, own = { cards: [] }, profiles = [], memberships = [], unsubs = [], connection = null, clockAnchor = { server: Date.now(), mono: performance.now() }, busy = false, selected = null, previous = null, scoreOpen = false, historyOpen = false, historyMore = true, records = [], error = "", screen = "home";
 let pendingSince = 0;
+const SOLO_KEY = "kaliPractice", SOLO_ME = "practice_me", SOLO_BOT_MS = 700;
+let solo = null, soloTimer = null, soloSaved = null;
 const speedRows = [], speedSnapshots = /* @__PURE__ */ new Map(), speedPending = /* @__PURE__ */ new Set();
 let uncertainCommand = null;
 let recoveryTimer = null, recoveryAttempts = 0, pendingRetryAt = 0;
@@ -54,7 +56,7 @@ function recoverPending() {
     recoverPending();
   }, Math.max(0, pendingRetryAt - Date.now(), Math.min(8e3, 1e3 * 2 ** recoveryAttempts)));
 }
-const localActions = /* @__PURE__ */ new Set(["scores", "history", "close-panel", "diagnostics", "sound", "motion", "manage"]);
+const localActions = /* @__PURE__ */ new Set(["scores", "history", "close-panel", "diagnostics", "sound", "motion", "manage", "practice-4", "practice-6", "practice-resume", "practice-end"]);
 const mutationBlocked = () => busy || !!uncertainCommand;
 let cardPointer = null, completedCardTap = null, lastCardTap = null, submittedCardTurn = null;
 const cardTurnKey = () => {
@@ -229,7 +231,7 @@ function playSound(kind) {
 }
 document.addEventListener("pointerdown", unlockAudio, { passive: true });
 const esc = (v) => String(v != null ? v : "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const uid = () => user == null ? void 0 : user.uid, name = (id) => {
+const uid = () => solo ? SOLO_ME : user == null ? void 0 : user.uid, name = (id) => {
   var _a;
   return ((_a = room == null ? void 0 : room.members[id]) == null ? void 0 : _a.name) || "Player";
 };
@@ -296,7 +298,7 @@ window.kaliDismissDialog = () => {
 };
 const inLiveHand = () => !!(room && R.active(room) && room.hand.seatMap.some((p) => p.uid === uid()));
 async function mayLeave() {
-  return !inLiveHand() || await gameDialog({ title: "Leave this hand?", message: "The game pauses for everyone until you come back. Your seat, cards and scores stay saved.", choices: [{ value: "leave", label: "Leave for now", style: "danger" }, { value: "cancel", label: "Stay" }] }) === "leave";
+  return !!solo || !inLiveHand() || await gameDialog({ title: "Leave this hand?", message: "The game pauses for everyone until you come back. Your seat, cards and scores stay saved.", choices: [{ value: "leave", label: "Leave for now", style: "danger" }, { value: "cancel", label: "Stay" }] }) === "leave";
 }
 window.kaliBack = () => {
   if (window.kaliDismissDialog()) return true;
@@ -307,12 +309,17 @@ window.kaliBack = () => {
     render();
     return true;
   }
+  if (solo) {
+    leaveRoomView();
+    return true;
+  }
   if (!inLiveHand()) return false;
   mayLeave().then((leave) => {
     if (leave) location.href = "../index.html";
   });
   return true;
 };
+window.kaliPractice = () => !!solo;
 window.kaliKeepAwake = () => !!(room && room.status !== "stopped");
 let wakeLock = null;
 function syncWakeLock() {
@@ -447,8 +454,89 @@ async function submitMove(body) {
     recoverPending();
   }
 }
+const soloRandom = (n) => {
+  const limit = Math.floor(4294967296 / n) * n, a = new Uint32Array(1);
+  do
+    crypto.getRandomValues(a);
+  while (a[0] >= limit);
+  return a[0] % n;
+};
+function loadSolo() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SOLO_KEY) || "null");
+    if ((saved == null ? void 0 : saved.v) === 1 && saved.room.members[SOLO_ME] && R.publicState(saved.room).id) return saved.room;
+  } catch {
+  }
+  return null;
+}
+function rememberSolo(value) {
+  soloSaved = value ? { mode: value.mode, hand: value.handNumber } : null;
+  try {
+    if (value) localStorage.setItem(SOLO_KEY, JSON.stringify({ v: 1, room: value }));
+    else localStorage.removeItem(SOLO_KEY);
+  } catch {
+  }
+}
+function openSolo(value) {
+  leaveRoomView();
+  screen = "room";
+  applySolo(value);
+}
+function newSolo(mode) {
+  const now = Date.now(), profile = profiles.find((p) => p.id === localStorage.getItem("kaliPlayerId"));
+  let r = R.create({ id: "practice_" + now, code: "PRACTICE", uid: SOLO_ME, playerId: SOLO_ME, name: String((profile == null ? void 0 : profile.name) || "You").slice(0, 60), sessionName: "Practice", mode }, now);
+  for (let seat = 2; seat <= mode; seat++) r = R.command(r, SOLO_ME, { type: "bot", seat, botId: "bot_" + seat }, now, soloRandom);
+  openSolo(R.command(r, SOLO_ME, { type: "ready" }, now, soloRandom));
+}
+function applySolo(next) {
+  var _a;
+  const h = next.hand, ended = (h == null ? void 0 : h.phase) === "complete" && ((_a = solo == null ? void 0 : solo.hand) == null ? void 0 : _a.id) === h.id && solo.hand.phase !== "complete";
+  if (ended) next.records = [{ ...next.lastResult, handNumber: h.number }, ...next.records || []].slice(0, 25);
+  if (R.active(next) && h.turn === SOLO_ME) h.deadline = null;
+  next.events = [];
+  solo = next;
+  records = next.records || [];
+  historyMore = false;
+  rememberSolo(next);
+  own = R.privateState(next, SOLO_ME);
+  receiveRoomSnapshot(R.publicState(next));
+  scheduleSolo();
+}
+function scheduleSolo() {
+  clearTimeout(soloTimer);
+  soloTimer = null;
+  if (solo && !document.hidden && R.active(solo) && solo.members[solo.hand.turn].kind === "bot") soloTimer = setTimeout(moveSolo, SOLO_BOT_MS);
+}
+function moveSolo() {
+  soloTimer = null;
+  if (!solo || document.hidden || !R.active(solo)) return;
+  const p = solo.members[solo.hand.turn];
+  if (p.kind !== "bot") return;
+  if (showingPlayback()) {
+    soloTimer = setTimeout(moveSolo, 150);
+    return;
+  }
+  const play = (difficulty) => R.command(solo, p.uid, { ...KaliBot.decide(R.publicState(solo), p.uid, R.privateState(solo, p.uid).cards, difficulty), automatic: true, reason: "bot" }, Date.now(), soloRandom);
+  let next;
+  try {
+    next = play(p.difficulty);
+  } catch {
+    next = play("easy");
+  }
+  applySolo(next);
+}
+function soloCommand(action) {
+  try {
+    applySolo(R.command(solo, SOLO_ME, action, Date.now(), soloRandom));
+    return true;
+  } catch (e) {
+    notice(e.message);
+    return false;
+  }
+}
 async function command(action) {
   var _a, _b;
+  if (solo) return soloCommand(action);
   if (!room || busy) return;
   if (uncertainCommand) {
     notice("Confirm your pending move before choosing another action.");
@@ -461,6 +549,7 @@ async function command(action) {
   return submitMove({ roomId: room.id, revision: room.revision, handId: (_a = room.hand) == null ? void 0 : _a.id, turnGeneration: (_b = room.hand) == null ? void 0 : _b.turnGeneration, commandId: crypto.randomUUID(), action });
 }
 function seatConnected() {
+  if (solo) return true;
   const me = room == null ? void 0 : room.members[uid()];
   return !!(navigator.onLine && connectionReady && (me == null ? void 0 : me.connected) === true && me.status !== "Disconnected");
 }
@@ -480,6 +569,14 @@ function pauseBanner() {
   return `<section class="pause-banner"><h2>\u2161 Game paused</h2><p>${missing.length ? "Waiting for " + missing.map((p) => esc(name(p.uid))).join(", ") + ". Their seats, cards and remaining time are preserved." : "Admin paused the table. Cards and remaining time are preserved."}</p><div class="pause-actions">${owner ? btn("Resume game", "resume", missing.length > 0) + (R.active(room) ? btn("Void hand & replace player", "void-replace", false, "danger") : "") : "<p>" + (missing.length ? "When everyone is back, the game goes on. If it stays paused, ask the admin to press Resume." : "The admin will resume the game.") + "</p>"}</div>${owner && missing.length ? '<p class="muted">When everyone is back, press Resume if the game does not go on. Or void this unfinished hand to choose a replacement. Completed scores stay saved.</p>' : ""}</section>`;
 }
 function leaveRoomView() {
+  if (solo) {
+    clearTimeout(soloTimer);
+    soloTimer = null;
+    solo = null;
+    records = [];
+    scoreOpen = false;
+    historyOpen = false;
+  }
   uncertainCommand = null;
   clearTimeout(recoveryTimer);
   recoveryTimer = null;
@@ -545,26 +642,30 @@ async function reconnectSeat() {
   }
 }
 function header() {
-  return `<header><a href="../index.html" class="brand">\u2660 <span>3 PATTI <b>PRO</b></span></a><span class="connection ${navigator.onLine && (isCloudRoom(room == null ? void 0 : room.id) || databaseRetryAt <= Date.now()) ? "" : "offline"}">${databaseRetryAt > Date.now() && !isCloudRoom(room == null ? void 0 : room.id) ? "\u25CF DATABASE LIMIT" : !navigator.onLine ? "\u25CF RECONNECTING" : room && !seatConnected() ? "\u25CB RECONNECTING" : "\u25CF ONLINE"}</span>${room ? btn("Rooms", "home", false, "quiet") : ""}${btn(soundEnabled ? "Sound on" : "Sound off", "sound", false, "quiet")}${btn(reduced ? "Motion off" : "Motion on", "motion", false, "quiet")}</header>`;
+  return `<header><a href="../index.html" class="brand">\u2660 <span>3 PATTI <b>PRO</b></span></a><span class="connection ${solo || navigator.onLine && (isCloudRoom(room == null ? void 0 : room.id) || databaseRetryAt <= Date.now()) ? "" : "offline"}">${solo ? "\u25CF PRACTICE" : databaseRetryAt > Date.now() && !isCloudRoom(room == null ? void 0 : room.id) ? "\u25CF DATABASE LIMIT" : !navigator.onLine ? "\u25CF RECONNECTING" : room && !seatConnected() ? "\u25CB RECONNECTING" : "\u25CF ONLINE"}</span>${room ? btn(solo ? "Exit" : "Rooms", "home", false, "quiet") : ""}${btn(soundEnabled ? "Sound on" : "Sound off", "sound", false, "quiet")}${btn(reduced ? "Motion off" : "Motion on", "motion", false, "quiet")}</header>`;
+}
+function practiceCard() {
+  return `<section class="panel practice-card"><h2>Practice with computers</h2><p class="muted">You alone against smart computers. Works without internet. Points here don\u2019t count in your scores.</p>${soloSaved ? btn("Continue \xB7 " + soloSaved.mode + " players \xB7 hand " + soloSaved.hand, "practice-resume", false, "gold practice-continue") : ""}<div class="practice-modes">${[4, 6].map((n) => btn((soloSaved ? "New \xB7 " : "") + n + " players", "practice-" + n, false, soloSaved ? "" : "gold")).join("")}</div></section>`;
 }
 function home() {
   const activeRooms = [...memberships, ...cloudRooms].filter((r) => !["stopped", "Removed"].includes(r.status));
-  return `<section class="hero"><span class="eyebrow">THE SAME GAME. NOW AT YOUR TABLE.</span><div class="hero-cards">${cardHTML("AS")}${cardHTML("3S")}${cardHTML("AH")}</div><h1>Kali Ki Tidi</h1><p>250 points. One Hukum. Your next great hand.</p>${btn("Check connection speed", "diagnostics", false, "quiet")}</section><section class="home-grid"><form id="join"><h2>Join your table</h2><label>Your name<select name="playerId" required><option value="">Select from existing Players</option>${profiles.map((p) => `<option value="${esc(p.id)}" ${localStorage.getItem("kaliPlayerId") === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><p class="muted">Choose your existing name, then take an empty seat. No admin approval needed.</p><label>Room code<input name="code" required maxlength="8" pattern="[A-Za-z2-9]{8}" value="${esc(new URLSearchParams(location.hash.slice(1)).get("join") || "")}" autocapitalize="characters"></label><button class="gold" ${mutationBlocked() ? "disabled" : ""}>Join game \u2192</button></form>${admin ? `<form id="create"><h2>Create a table</h2><label>Session name<input name="sessionName" required maxlength="80" placeholder="e.g. Huzefa house \xB7 Friday"></label><label>Your player profile<select name="playerId" required>${profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Players<select name="mode"><option value="4">4 players \xB7 40 cards</option><option value="6">6 players \xB7 42 cards</option></select></label><details><summary>Deck configuration</summary><label>First six<select name="six1">${R.SUITS.map((s) => `<option ${s === "C" ? "selected" : ""} value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label><label>Second six<select name="six2">${R.SUITS.map((s) => `<option ${s === "D" ? "selected" : ""} value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label><label>Additional three<select name="extraThree">${["H", "C", "D"].map((s) => `<option value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label></details><button class="gold" ${mutationBlocked() ? "disabled" : ""}>Create room</button></form>` : location.hostname === "appassets.androidplatform.net" ? window.KALI_NATIVE_PENDING ? `<section class="panel"><h2>Restoring your 3 Patti PRO identity\u2026</h2><p>Your account and seats stay linked to this APK.</p></section>` : `<section class="panel"><h2>Create a room</h2><p class="muted">Sign in using the existing 3 Patti PRO Home account controls.</p><a class="native-login" href="../index.html?nativeLogin=1">Sign in on 3 Patti PRO Home \u2192</a></section>` : `<form id="login"><h2>Admin sign in</h2><p class="muted">Use your existing 3 Patti PRO account to create and manage tables.</p><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form>`}</section><section class="panel"><h2>Your active rooms</h2><p class="muted">Completed sessions are in 3 Patti PRO \u2192 History \u2192 Sessions.</p>${activeRooms.length ? activeRooms.map((r) => btn(`${esc(r.sessionName)} \xB7 ${esc(r.status)}`, "room:" + r.roomId, false, "room-link")).join("") : '<p class="muted">No active rooms. Create or join a table.</p>'}</section><details class="panel"><summary>How to play</summary><p>Clockwise play. Default bidder opens 155; raise by 5 or permanently PASS. Choose Hukum and call any card outside your hand. Follow suit when possible; trumping when void is optional. The called-card holder reveals only when that card is played.</p><p>A/K/Q/J/10 = 10 points, each 5 = 5, 3\u2660 = 30. All cards total 250. 3\u2660 can lose to trump. Four players: one secret partner. Six players: one direct and one secret partner, possibly the same person.</p><p>Win: bidder +2\xD7bid, distinct partners +bid, opponents 0. Loss: bidder \u2212bid, partners \u2212rounded half bid, opponents +bid. Human bid/card turns last 30 seconds. Timeout passes or plays a legal card. Session ends only when admin stops it.</p></details>`;
+  return `<section class="hero"><span class="eyebrow">THE SAME GAME. NOW AT YOUR TABLE.</span><div class="hero-cards">${cardHTML("AS")}${cardHTML("3S")}${cardHTML("AH")}</div><h1>Kali Ki Tidi</h1><p>250 points. One Hukum. Your next great hand.</p>${btn("Check connection speed", "diagnostics", false, "quiet")}</section>${practiceCard()}<section class="home-grid"><form id="join"><h2>Join your table</h2><label>Your name<select name="playerId" required><option value="">Select from existing Players</option>${profiles.map((p) => `<option value="${esc(p.id)}" ${localStorage.getItem("kaliPlayerId") === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><p class="muted">Choose your existing name, then take an empty seat. No admin approval needed.</p><label>Room code<input name="code" required maxlength="8" pattern="[A-Za-z2-9]{8}" value="${esc(new URLSearchParams(location.hash.slice(1)).get("join") || "")}" autocapitalize="characters"></label><button class="gold" ${mutationBlocked() ? "disabled" : ""}>Join game \u2192</button></form>${admin ? `<form id="create"><h2>Create a table</h2><label>Session name<input name="sessionName" required maxlength="80" placeholder="e.g. Huzefa house \xB7 Friday"></label><label>Your player profile<select name="playerId" required>${profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Players<select name="mode"><option value="4">4 players \xB7 40 cards</option><option value="6">6 players \xB7 42 cards</option></select></label><details><summary>Deck configuration</summary><label>First six<select name="six1">${R.SUITS.map((s) => `<option ${s === "C" ? "selected" : ""} value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label><label>Second six<select name="six2">${R.SUITS.map((s) => `<option ${s === "D" ? "selected" : ""} value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label><label>Additional three<select name="extraThree">${["H", "C", "D"].map((s) => `<option value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label></details><button class="gold" ${mutationBlocked() ? "disabled" : ""}>Create room</button></form>` : location.hostname === "appassets.androidplatform.net" ? window.KALI_NATIVE_PENDING ? `<section class="panel"><h2>Restoring your 3 Patti PRO identity\u2026</h2><p>Your account and seats stay linked to this APK.</p></section>` : `<section class="panel"><h2>Create a room</h2><p class="muted">Sign in using the existing 3 Patti PRO Home account controls.</p><a class="native-login" href="../index.html?nativeLogin=1">Sign in on 3 Patti PRO Home \u2192</a></section>` : `<form id="login"><h2>Admin sign in</h2><p class="muted">Use your existing 3 Patti PRO account to create and manage tables.</p><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form>`}</section><section class="panel"><h2>Your active rooms</h2><p class="muted">Completed sessions are in 3 Patti PRO \u2192 History \u2192 Sessions.</p>${activeRooms.length ? activeRooms.map((r) => btn(`${esc(r.sessionName)} \xB7 ${esc(r.status)}`, "room:" + r.roomId, false, "room-link")).join("") : '<p class="muted">No active rooms. Create or join a table.</p>'}</section><details class="panel"><summary>How to play</summary><p>Clockwise play. Default bidder opens 155; raise by 5 or permanently PASS. Choose Hukum and call any card outside your hand. Follow suit when possible; trumping when void is optional. The called-card holder reveals only when that card is played.</p><p>A/K/Q/J/10 = 10 points, each 5 = 5, 3\u2660 = 30. All cards total 250. 3\u2660 can lose to trump. Four players: one secret partner. Six players: one direct and one secret partner, possibly the same person.</p><p>Win: bidder +2\xD7bid, distinct partners +bid, opponents 0. Loss: bidder \u2212bid, partners \u2212rounded half bid, opponents +bid. Human bid/card turns last 30 seconds. Timeout passes or plays a legal card. Session ends only when admin stops it.</p></details>`;
 }
 function liveRoom() {
   const owner = room.admin === uid(), panel = scoreOpen ? "scores" : historyOpen ? "history" : screen === "manage" ? "manage" : null;
-  return `<section class="room-head live"><h1 title="${esc(room.sessionName)}">${esc(room.sessionName || room.code)}</h1><div class="room-actions">${btn("\u2197", "share", false, "gold")}${pauseControl()}${owner ? btn("Stop Session", "stop", false, "danger") : ""}</div></section>${table()}<nav class="toolbar live-tools" aria-label="Table options">${btn("Scores", "scores")}${btn("History", "history")}${owner ? btn("Manage", "manage") : btn("Leave", "leave")}</nav>${panel ? `<section class="table-drawer" role="dialog" aria-modal="true" aria-label="${panel === "scores" ? "Session scores" : panel === "history" ? "Hand history" : "Manage table"}"><div class="drawer-top"><strong>${panel === "scores" ? "Session scores" : panel === "history" ? "Hand history" : "Manage table"}</strong>${btn("Close", "close-panel")}</div><div class="drawer-body">${panel === "scores" ? btn("\u21BB Reconnect", "reconnect", reconnectBusy) + btn("Check speed", "diagnostics") + scoreboard() : panel === "history" ? history() : btn("Rename session", "rename-session") + management()}</div></section>` : ""}${pauseBanner()}`;
+  return `<section class="room-head live"><h1 title="${esc(room.sessionName)}">${esc(room.sessionName || room.code)}</h1><div class="room-actions">${solo ? btn("End game", "practice-end", false, "danger") : btn("\u2197", "share", false, "gold") + pauseControl() + (owner ? btn("Stop Session", "stop", false, "danger") : "")}</div></section>${table()}<nav class="toolbar live-tools" aria-label="Table options">${btn("Scores", "scores")}${btn("History", "history")}${solo ? btn("Exit", "home") : owner ? btn("Manage", "manage") : btn("Leave", "leave")}</nav>${panel ? `<section class="table-drawer" role="dialog" aria-modal="true" aria-label="${panel === "scores" ? "Session scores" : panel === "history" ? "Hand history" : "Manage table"}"><div class="drawer-top"><strong>${panel === "scores" ? "Session scores" : panel === "history" ? "Hand history" : "Manage table"}</strong>${btn("Close", "close-panel")}</div><div class="drawer-body">${panel === "scores" ? (solo ? "" : btn("\u21BB Reconnect", "reconnect", reconnectBusy) + btn("Check speed", "diagnostics")) + scoreboard() : panel === "history" ? history() : btn("Rename session", "rename-session") + management()}</div></section>` : ""}${pauseBanner()}`;
 }
 function lobby() {
   if (liveTable()) return liveRoom();
   const me = room.members[uid()], isOwner = room.admin === uid(), seated = R.ordered(room), hasHand = R.active(room), resultFirst = !!room.lastResult && !hasHand && room.status !== "stopped" && seated.length === room.mode;
-  return `<section class="room-head ${hasHand ? "live" : ""}"><div><span class="eyebrow">${room.mode} PLAYERS \xB7 250 POINTS</span><h1>${esc(room.sessionName || "Table " + room.code)}</h1><p class="room-code">Room ${esc(room.code)}</p><p>Clockwise seats \xB7 ${room.status === "stopped" ? "Session complete" : "Session stays open until admin stops it"}</p></div><div class="room-actions">${btn("\u2197 Invite", "share", false, "gold")}${isOwner && room.status !== "stopped" ? btn("Stop Session", "stop", false, "danger") : ""}</div></section>${resultFirst ? results() : ""}${hasHand ? table() : `<div class="lobby-seats of${room.mode} ${seated.length < room.mode && room.status !== "stopped" ? "open" : ""}">${Array.from({ length: room.mode }, (_, i) => {
+  return `<section class="room-head ${hasHand ? "live" : ""}"><div><span class="eyebrow">${room.mode} PLAYERS \xB7 250 POINTS</span><h1>${esc(room.sessionName || "Table " + room.code)}</h1><p class="room-code">${solo ? "Hand " + room.handNumber + " finished" : "Room " + esc(room.code)}</p><p>Clockwise seats \xB7 ${room.status === "stopped" ? "Session complete" : "Session stays open until admin stops it"}</p></div><div class="room-actions">${solo ? btn("End game", "practice-end", false, "danger") : btn("\u2197 Invite", "share", false, "gold") + (isOwner && room.status !== "stopped" ? btn("Stop Session", "stop", false, "danger") : "")}</div></section>${resultFirst ? results() : ""}${hasHand ? table() : `<div class="lobby-seats of${room.mode} ${seated.length < room.mode && room.status !== "stopped" ? "open" : ""}">${Array.from({ length: room.mode }, (_, i) => {
     const p = seated.find((p2) => p2.seat === i + 1);
     return `<article data-seat="${i + 1}" class="seat-card ${p ? p.uid === uid() ? "self" : "" : "empty"}"><span class="seat-number">SEAT ${i + 1}</span><div class="avatar">${(p == null ? void 0 : p.kind) === "bot" ? "\u265F" : esc(((p == null ? void 0 : p.name) || "?").slice(0, 1).toUpperCase())}</div><h3>${esc((p == null ? void 0 : p.name) || "Empty")}</h3><span class="badge">${p ? p.kind === "bot" ? "COMPUTER" : p.uid === uid() ? "YOU" : "PLAYER" : "OPEN"}</span>${p ? `<p>${status(p)}</p>` : room.status !== "stopped" ? `<div class="seat-actions">${(me == null ? void 0 : me.approved) ? btn(me.seat ? "Move here" : "Sit here", "claim-seat:" + (i + 1), busy, me.seat ? "" : "gold") : ""}${isOwner ? btn("+ Computer", "bot:" + (i + 1)) : ""}</div>` : ""}</article>`;
-  }).join("")}</div>`}${room.lastResult && !hasHand && !resultFirst ? results() : ""}${room.status === "stopped" ? `<section class="panel"><h2>Final session scorecard</h2>${scoreboard()}<p>Completed hands are saved in 3 Patti PRO history.</p></section>` : ""}<div class="toolbar">${room.status !== "stopped" ? btn("\u21BB Reconnect", "reconnect", reconnectBusy) + pauseControl() : ""}${btn("Session scores", "scores")}${btn("Hand history", "history")}${isOwner ? btn("Manage table", "manage") + btn("Rename session", "rename-session") : btn("Leave room", "leave", room.status === "stopped")}</div>${scoreOpen ? `<section class="panel"><h2>Current session \xB7 starts from zero</h2>${btn("Check speed", "diagnostics")}${scoreboard()}</section>` : ""}${historyOpen ? history() : ""}${isOwner && screen === "manage" ? management() : ""}${pauseBanner()}`;
+  }).join("")}</div>`}${room.lastResult && !hasHand && !resultFirst ? results() : ""}${room.status === "stopped" ? `<section class="panel"><h2>Final session scorecard</h2>${scoreboard()}<p>Completed hands are saved in 3 Patti PRO history.</p></section>` : ""}<div class="toolbar">${room.status !== "stopped" && !solo ? btn("\u21BB Reconnect", "reconnect", reconnectBusy) + pauseControl() : ""}${btn(solo ? "Practice scores" : "Session scores", "scores")}${btn("Hand history", "history")}${solo ? btn("Exit", "home") : isOwner ? btn("Manage table", "manage") + btn("Rename session", "rename-session") : btn("Leave room", "leave", room.status === "stopped")}</div>${scoreOpen ? `<section class="panel"><h2>${solo ? "Practice scores" : "Current session \xB7 starts from zero"}</h2>${solo ? "" : btn("Check speed", "diagnostics")}${scoreboard()}</section>` : ""}${historyOpen ? history() : ""}${isOwner && screen === "manage" ? management() : ""}${pauseBanner()}`;
 }
 function readyNote(me, isOwner, seated) {
   if (room.paused) return "Session paused \xB7 Admin must Resume before Ready.";
+  if (solo) return "Practice is saved. Deal the next hand when you like.";
   if (R.allReadyExceptAdmin(room)) return isOwner ? "Everyone is ready. Deal when you like." : "Waiting for Admin to start next hand.";
   const empty = room.mode - seated.length, waiting = seated.filter((p) => p.uid !== uid() && p.uid !== room.admin && !p.ready).map((p) => esc(p.name)).join(", ");
   if (empty) return empty === 1 ? "1 seat is still empty." : empty + " seats are still empty.";
@@ -573,7 +674,7 @@ function readyNote(me, isOwner, seated) {
 }
 function lobbyReady() {
   const me = room.members[uid()], isOwner = room.admin === uid(), seated = R.ordered(room);
-  return `<section class="ready-bar lobby-ready" aria-label="Lobby readiness"><p>${readyNote(me, isOwner, seated)}</p>${(me == null ? void 0 : me.seat) !== null && (me == null ? void 0 : me.approved) ? btn(isOwner ? room.startedAt ? "READY \xB7 Deal next hand" : "READY \xB7 Start session" : me.ready ? "\u2713 Ready" : "I am READY", "ready", room.paused || !seatConnected() || (isOwner ? !R.allReadyExceptAdmin(room) : me.ready), "gold") : `<p class="muted">${seated.length === room.mode ? "All seats occupied. Waiting for a seat." : "Choose an empty seat to join."}</p>${!(me == null ? void 0 : me.approved) && (me == null ? void 0 : me.requestedPlayerId) ? btn("Confirm my player profile", "confirm-profile", busy, "gold") : ""}`}</section>`;
+  return `<section class="ready-bar lobby-ready" aria-label="Lobby readiness"><p>${readyNote(me, isOwner, seated)}</p>${(me == null ? void 0 : me.seat) !== null && (me == null ? void 0 : me.approved) ? btn(solo ? "Deal next hand" : isOwner ? room.startedAt ? "READY \xB7 Deal next hand" : "READY \xB7 Start session" : me.ready ? "\u2713 Ready" : "I am READY", "ready", room.paused || !seatConnected() || (isOwner ? !R.allReadyExceptAdmin(room) : me.ready), "gold") : `<p class="muted">${seated.length === room.mode ? "All seats occupied. Waiting for a seat." : "Choose an empty seat to join."}</p>${!(me == null ? void 0 : me.approved) && (me == null ? void 0 : me.requestedPlayerId) ? btn("Confirm my player profile", "confirm-profile", busy, "gold") : ""}`}</section>`;
 }
 let observedDock = null;
 const dockObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => measureLobbyDock()) : null;
@@ -618,7 +719,7 @@ function table() {
   return `<section class="game-meta"><span>HUKUM <b>${suit(h.trump)} ${h.trump ? R.NAMES[h.trump] : "Choosing"}</b></span><span>${h.phase === "auction" ? "CURRENT BID" : "CONTRACT"} <b>${h.bid} \xB7 ${esc(name(h.bidder))}</b></span><span>CALLED <b>${h.called ? esc(h.called.slice(0, -1)) + suit(h.called.slice(-1)) : "\u2014"}</b></span></section>${partnerStatus(h)}<div class="table-wrap"><div class="felt"><div class="table-mark ${trick.length ? "covered" : ""}">3 PATTI <b>PRO</b><small>HAND ${h.number} \xB7 TRICK ${number}</small></div>${h.seatMap.map((p) => {
     const angle = (p.seat - mySeat + room.mode) % room.mode * 2 * Math.PI / room.mode, x = 50 - Math.sin(angle) * (room.mode === 4 ? 39 : 40), y = 50 + Math.cos(angle) * 39;
     return `<div data-player="${esc(p.uid)}" class="table-seat ${h.turn === p.uid && !showingPlayback() ? "current" : ""} ${p.uid === uid() ? "self" : ""} ${winner === p.uid ? "trick-winner" : ""} ${actor === p.uid ? "just-played" : ""}" style="left:${x}%;top:${y}%"><div class="avatar">${p.kind === "bot" ? "\u265F" : esc(p.name.slice(0, 1).toUpperCase())}</div><strong>${esc(p.name)}</strong><small>${v ? v.counts[p.uid] : h.counts[p.uid]} cards \xB7 ${v ? v.wins[p.uid] : h.tricks.filter((t) => t.winner === p.uid).length} won</small><span>${[room.members[p.uid].connected ? "" : "\u25CB Offline", h.bidder === p.uid ? "\u265B Bidder" : h.direct === p.uid ? "Partner" : h.revealed && h.secret === p.uid ? "\u2726 Partner" : ""].filter(Boolean).join(" \xB7 ")}</span></div>`;
-  }).join("")}<div class="centre-trick" data-players="${room.mode}" data-trick="${number - 1}" data-playback="${(v == null ? void 0 : v.stage) || "live"}">${trick.map((p) => `<div data-player="${esc(p.uid)}" data-card="${esc(p.card)}" class="played-card ${actor === p.uid ? "just-played" : ""} ${p.automatic ? "automatic" : ""} ${leading === p.uid ? "leading" : ""}" style="${cardSpot(p.uid)}">${cardHTML(p.card)}<small>${esc(name(p.uid))}${p.reason === "timeout" ? " \xB7 Timeout" : ""}</small></div>`).join("")}</div></div></div>${feedback ? `<p class="last-trick" role="status">${feedback}</p>` : ""}<section class="turn-bar"><span class="turn-label">${showingPlayback() && h.phase === "playing" ? "Live \xB7 " : ""}${room.paused ? "Paused" : h.phase === "complete" ? "Hand complete" : turn ? "Your turn" : esc(name(h.turn)) + "\u2019s turn"}</span><strong>${{ auction: "BIDDING", trump: "CHOOSING HUKUM", partners: "CHOOSING PARTNER", playing: "PLAYING", complete: "FINISHED" }[h.phase] || esc(h.phase.toUpperCase())}</strong><span id="countdown" class="timer" aria-label="Turn time remaining">\u2014</span></section><p class="hand-hint" aria-live="polite">${busy ? "Sending your move\u2026" : ""}</p><section class="my-hand" aria-label="Your cards"><div class="hand-fan" style="--hand-cols:${localCards.length > 8 ? 5 : localCards.length > 4 ? 4 : Math.max(1, localCards.length)}">${localCards.map((c, i) => `<button class="hand-card ${legal.includes(c) ? "legal" : canPlay ? "dim" : "waiting"} ${selected === c ? "selected" : ""}" style="--i:${i};--count:${localCards.length}" data-action="card:${c}" ${!legal.includes(c) ? "disabled" : ""} aria-label="${esc(R.card(c).rank + " " + R.NAMES[R.card(c).suit])}">${cardHTML(c)}</button>`).join("")}</div></section><section class="phase-area">${selected && canPlay ? `<div class="play-confirm">${btn("Play " + cardName(selected), "confirm-card", false, "gold")}${btn("Cancel", "cancel-card")}</div>` : ""}${turn && seatConnected() && !room.paused && own.handId === h.id ? phaseControls(h) : `<p class="phase-caption">${room.paused ? "Cards and time preserved" : !seatConnected() ? "Reconnecting to your seat\u2026" : h.phase === "auction" ? h.finalBid ? "Final bid choice \xB7 timeout keeps current bid" : "Bidding clockwise \xB7 30s timeout = PASS" : h.phase === "trump" ? "Bidder is choosing Hukum" : h.phase === "partners" ? "Bidder is choosing partners" : "Follow the glowing cards when it is your turn"}</p>`}</section><details class="panel auction"><summary>Bidding history \xB7 ${h.bid}</summary>${h.auction.map((a) => `<p>${esc(name(a.uid))} <b>${a.pass ? "PASS" : a.bid}</b> ${a.reason === "timeout" ? a.keep ? "\xB7 timeout KEEP" : "\xB7 timeout PASS" : a.reason === "bot" ? "\xB7 computer" : a.automatic ? "\xB7 automatic" : ""}</p>`).join("")}<p>Passed: ${h.passed.map(name).map(esc).join(", ") || "None"}</p></details>`;
+  }).join("")}<div class="centre-trick" data-players="${room.mode}" data-trick="${number - 1}" data-playback="${(v == null ? void 0 : v.stage) || "live"}">${trick.map((p) => `<div data-player="${esc(p.uid)}" data-card="${esc(p.card)}" class="played-card ${actor === p.uid ? "just-played" : ""} ${p.automatic ? "automatic" : ""} ${leading === p.uid ? "leading" : ""}" style="${cardSpot(p.uid)}">${cardHTML(p.card)}<small>${esc(name(p.uid))}${p.reason === "timeout" ? " \xB7 Timeout" : ""}</small></div>`).join("")}</div></div></div>${feedback ? `<p class="last-trick" role="status">${feedback}</p>` : ""}<section class="turn-bar"><span class="turn-label">${showingPlayback() && h.phase === "playing" ? "Live \xB7 " : ""}${room.paused ? "Paused" : h.phase === "complete" ? "Hand complete" : turn ? "Your turn" : esc(name(h.turn)) + "\u2019s turn"}</span><strong>${{ auction: "BIDDING", trump: "CHOOSING HUKUM", partners: "CHOOSING PARTNER", playing: "PLAYING", complete: "FINISHED" }[h.phase] || esc(h.phase.toUpperCase())}</strong><span id="countdown" class="timer" aria-label="Turn time remaining">\u2014</span></section><p class="hand-hint" aria-live="polite">${busy ? "Sending your move\u2026" : ""}</p><section class="my-hand" aria-label="Your cards"><div class="hand-fan" style="--hand-cols:${localCards.length > 8 ? 5 : localCards.length > 4 ? 4 : Math.max(1, localCards.length)}">${localCards.map((c, i) => `<button class="hand-card ${legal.includes(c) ? "legal" : canPlay ? "dim" : "waiting"} ${selected === c ? "selected" : ""}" style="--i:${i};--count:${localCards.length}" data-action="card:${c}" ${!legal.includes(c) ? "disabled" : ""} aria-label="${esc(R.card(c).rank + " " + R.NAMES[R.card(c).suit])}">${cardHTML(c)}</button>`).join("")}</div></section><section class="phase-area">${selected && canPlay ? `<div class="play-confirm">${btn("Play " + cardName(selected), "confirm-card", false, "gold")}${btn("Cancel", "cancel-card")}</div>` : ""}${turn && seatConnected() && !room.paused && own.handId === h.id ? phaseControls(h) : `<p class="phase-caption">${room.paused ? "Cards and time preserved" : !seatConnected() ? "Reconnecting to your seat\u2026" : solo && h.phase === "auction" ? "Bidding clockwise" : h.phase === "auction" ? h.finalBid ? "Final bid choice \xB7 timeout keeps current bid" : "Bidding clockwise \xB7 30s timeout = PASS" : h.phase === "trump" ? "Bidder is choosing Hukum" : h.phase === "partners" ? "Bidder is choosing partners" : "Follow the glowing cards when it is your turn"}</p>`}</section><details class="panel auction"><summary>Bidding history \xB7 ${h.bid}</summary>${h.auction.map((a) => `<p>${esc(name(a.uid))} <b>${a.pass ? "PASS" : a.bid}</b> ${a.reason === "timeout" ? a.keep ? "\xB7 timeout KEEP" : "\xB7 timeout PASS" : a.reason === "bot" ? "\xB7 computer" : a.automatic ? "\xB7 automatic" : ""}</p>`).join("")}<p>Passed: ${h.passed.map(name).map(esc).join(", ") || "None"}</p></details>`;
 }
 function partnerStatus(h) {
   if (!h.called) return "";
@@ -789,7 +890,7 @@ function animateCollection() {
 }
 function phaseControls(h) {
   if (h.phase === "auction") {
-    const timeout = '<p class="bid-timeout-note">' + (h.finalBid ? "Final choice \xB7 30 seconds \xB7 No action = keep current bid" : "30 seconds \xB7 No bid = automatic PASS") + "</p>";
+    const timeout = '<p class="bid-timeout-note">' + (solo ? h.finalBid ? "Final choice \xB7 keep or raise your bid" : "No time limit in practice" : h.finalBid ? "Final choice \xB7 30 seconds \xB7 No action = keep current bid" : "30 seconds \xB7 No bid = automatic PASS") + "</p>";
     if (h.bid >= 250) return `<section class="max-bid-state" aria-live="polite"><strong>Maximum bid reached</strong><span>250 \xB7 ${esc(name(h.bidder))}</span>${timeout}${btn("PASS", "pass")}</section>`;
     return `<form id="bid" class="bid-controls" data-hand="${esc(h.id)}" data-generation="${h.turnGeneration}" data-base-bid="${h.bid}"><div class="bid-shortcuts">${timeout}<button type="button" data-action="bid-max">Max 250</button></div><div class="action-bar"><button type="button" data-action="bid-down" aria-label="Decrease Hukum bid by five">\u2212</button><label>Hukum bid<select name="bid" aria-label="Choose Hukum bid">${Array.from({ length: (250 - h.bid) / 5 }, (_, i) => h.bid + 5 + i * 5).map((n) => `<option>${n}</option>`).join("")}</select></label><button type="button" data-action="bid-up" aria-label="Increase Hukum bid by five">+</button><button class="gold" ${mutationBlocked() ? "disabled" : ""}>Bid ${h.bid + 5}</button>${h.finalBid ? btn("Keep Bid " + h.bid, "keep-bid") : btn("PASS", "pass")}</div></form>`;
   }
@@ -810,7 +911,7 @@ function results() {
   return `<section class="panel result"><span class="eyebrow">HAND COMPLETE \xB7 ${suit(r.trump)} HUKUM</span><h2 class="${r.result === "win" ? "positive" : "negative"}">Contract ${r.result === "win" ? "won" : "lost"}</h2><p>${esc(name(r.bidder))} bid <b>${r.bid}</b> with ${r.partners.map(name).map(esc).join(" & ")}. The team captured <b>${r.teamPoints}</b> of 250.</p><div class="result-grid">${r.seatMap.map((p) => `<div><b>${esc(p.name)}</b><small>${r.captured[p.uid]} captured</small><strong class="${r.scoreChanges[p.playerId] < 0 ? "negative" : "positive"}">${sign(r.scoreChanges[p.playerId])}</strong></div>`).join("")}</div></section>`;
 }
 function history() {
-  return `${room.hand ? `<details class="panel"><summary>Bidding history \xB7 ${room.hand.bid}</summary>${room.hand.auction.map((a) => `<p>${esc(name(a.uid))}: ${a.pass ? "PASS" : a.bid}${a.reason === "timeout" ? a.keep ? " \xB7 automatic timeout KEEP" : " \xB7 automatic timeout PASS" : ""}</p>`).join("")}</details>` : ""}<section class="panel"><h2>Completed & voided hands</h2>${records.map((r) => `<details id="history-hand-${esc(r.handId)}"><summary>${esc(r.handId)} \xB7 ${r.void ? "Voided" : r.result === "win" ? "Contract won" : "Contract lost"}</summary>${r.void ? "No scores awarded" : `<p>Bid ${r.bid} \xB7 Captured ${r.teamPoints} \xB7 ${suit(r.trump)}</p>${r.seatMap.map((p) => `<p>${esc(p.name)}: ${sign(r.scoreChanges[p.playerId])}</p>`).join("")}`}</details>`).join("") || "<p>No completed hands yet.</p>"}${historyMore && records.length ? btn("Load older hands", "older-history") : ""}</section>`;
+  return `${room.hand ? `<details class="panel"><summary>Bidding history \xB7 ${room.hand.bid}</summary>${room.hand.auction.map((a) => `<p>${esc(name(a.uid))}: ${a.pass ? "PASS" : a.bid}${a.reason === "timeout" ? a.keep ? " \xB7 automatic timeout KEEP" : " \xB7 automatic timeout PASS" : ""}</p>`).join("")}</details>` : ""}<section class="panel"><h2>Completed & voided hands</h2>${records.map((r) => `<details id="history-hand-${esc(r.handId)}"><summary>${solo ? "Hand " + r.handNumber : esc(r.handId)} \xB7 ${r.void ? "Voided" : r.result === "win" ? "Contract won" : "Contract lost"}</summary>${r.void ? "No scores awarded" : `<p>Bid ${r.bid} \xB7 Captured ${r.teamPoints} \xB7 ${suit(r.trump)}</p>${r.seatMap.map((p) => `<p>${esc(p.name)}: ${sign(r.scoreChanges[p.playerId])}</p>`).join("")}`}</details>`).join("") || "<p>No completed hands yet.</p>"}${historyMore && records.length ? btn("Load older hands", "older-history") : ""}</section>`;
 }
 function management() {
   const active = R.active(room), ps = Object.values(room.members).filter((p) => p.status !== "Removed");
@@ -900,10 +1001,11 @@ function renderNow() {
   document.body.classList.toggle("reduced", reduced);
   const live = liveTable();
   document.body.classList.toggle("live-game", live);
+  document.body.classList.toggle("practice", !!solo);
   const dock = !!room && !live && room.status !== "stopped";
   document.body.classList.toggle("room-lobby", dock);
   document.body.classList.toggle("bidding", live && room.hand.phase === "auction");
-  patchGame(header() + `<main class="${live ? "live-main" : dock ? "lobby-main" : ""}">${error ? `<p class="error">${esc(error)}</p>` : ""}${room ? (isCloudRoom(room.id) && roomPendingExports ? '<p class="muted" role="status">History sync pending \u2014 game progress saved.</p>' : "") + recoveryPanel() + lobby() : loadingRoom ? '<section class="panel"><h2>Connecting to your table\u2026</h2><p>Restoring seats and your private hand.</p></section>' : home()}</main>${dock ? lobbyReady() : ""}<footer>3 PATTI PRO \xB7 Same players. Same scorecard.</footer>`);
+  patchGame(header() + `<main class="${live ? "live-main" : dock ? "lobby-main" : ""}">${error && !solo ? `<p class="error">${esc(error)}</p>` : ""}${room ? (isCloudRoom(room.id) && roomPendingExports ? '<p class="muted" role="status">History sync pending \u2014 game progress saved.</p>' : "") + recoveryPanel() + lobby() : loadingRoom ? '<section class="panel"><h2>Connecting to your table\u2026</h2><p>Restoring seats and your private hand.</p></section>' : home()}</main>${dock ? lobbyReady() : ""}<footer>${solo ? "Practice \xB7 points here don\u2019t count in your scores." : "3 PATTI PRO \xB7 Same players. Same scorecard."}</footer>`);
   for (const draft of drafts) {
     const form = Array.from(root.querySelectorAll("form")).find((f) => f.id === draft.id && f.dataset.target === draft.target && (draft.context === null || draft.context === f.dataset.hand + ":" + f.dataset.generation));
     if (!form && draft.id === "bid") {
@@ -926,7 +1028,7 @@ function renderNow() {
       }
     }
   }
-  if (window.KALI_NATIVE_PENDING || mutationBlocked()) disableControls();
+  if (window.KALI_NATIVE_PENDING && !solo || mutationBlocked()) disableControls();
   if (newView) window.scrollTo(0, 0);
   syncWakeLock();
   observeLobbyDock();
@@ -1200,6 +1302,7 @@ function stopHistory() {
   historyOwner = null;
 }
 function syncHistory() {
+  if (solo) return;
   if (isCloudRoom(room == null ? void 0 : room.id)) {
     const key2 = historyOpen ? uid() + ":" + room.id : null;
     if (key2 === historyOwner) return;
@@ -1628,6 +1731,23 @@ root.addEventListener("click", async (e) => {
       if (reduced) clearCollection();
       localStorage.setItem("kaliReducedMotion", reduced);
       render();
+    } else if (action === "practice-4" || action === "practice-6") {
+      if (soloSaved && !await askConfirm("Start a new practice game?", "Your saved practice game is replaced. Your real scores are not touched.", "New game")) return;
+      newSolo(Number(action.slice(-1)));
+    } else if (action === "practice-resume") {
+      const saved = loadSolo();
+      if (saved) openSolo(saved);
+      else {
+        rememberSolo(null);
+        notice("The saved practice game is not available. Start a new one.");
+        render();
+      }
+    } else if (action === "practice-end") {
+      if (await askConfirm("End this practice game?", "The game and its practice points are deleted. Your real scores are not touched.", "End game")) {
+        leaveRoomView();
+        rememberSolo(null);
+        render();
+      }
     } else if (action === "room") await enter(arg);
     else if (action === "home") {
       if (await mayLeave()) leaveRoomView();
@@ -1773,11 +1893,13 @@ auth.onAuthStateChanged(async (current) => {
     speedRows.length = 0;
     speedSnapshots.clear();
     speedPending.clear();
-    clearCollection();
+    if (!solo) {
+      clearCollection();
+      room = null;
+      own = { cards: [] };
+    }
     unsubs.forEach((f) => f());
     unsubs = [];
-    room = null;
-    own = { cards: [] };
     memberships = [];
     subscribedRoomId = null;
     loadingRoom = false;
@@ -1801,7 +1923,7 @@ auth.onAuthStateChanged(async (current) => {
     }
   }).catch(() => {
   });
-  if (user && isCloudRoom(localStorage.getItem("kaliRoom")) && !subscribedRoomId) enter(localStorage.getItem("kaliRoom")).catch((e) => {
+  if (user && !solo && isCloudRoom(localStorage.getItem("kaliRoom")) && !subscribedRoomId) enter(localStorage.getItem("kaliRoom")).catch((e) => {
     error = e.message;
     render();
   });
@@ -1832,6 +1954,7 @@ document.addEventListener("visibilitychange", () => {
     clearCollection();
     speedFrame();
   } else window.kaliReconnect();
+  scheduleSolo();
 });
 window.addEventListener("online", window.kaliReconnect);
 window.addEventListener("offline", () => {
@@ -1850,6 +1973,10 @@ window.kaliAcceptExchange = async (exchange) => {
     throw e;
   }
 };
+{
+  const saved = loadSolo();
+  if (saved) soloSaved = { mode: saved.mode, hand: saved.handNumber };
+}
 render();
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.querySelector(".table-drawer")) {
