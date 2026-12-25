@@ -2,6 +2,17 @@ name: Safari and live table check
 on: {push: {branches: [claude/diagnose-safari]}}
 permissions: {contents: read}
 jobs:
+  look:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy: {fail-fast: false, matrix: {engine: [webkit, firefox]}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: bash .github/safari.sh ${{ matrix.engine }}
   live:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
