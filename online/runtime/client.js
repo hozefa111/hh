@@ -56,7 +56,7 @@ function recoverPending() {
     recoverPending();
   }, Math.max(0, pendingRetryAt - Date.now(), Math.min(8e3, 1e3 * 2 ** recoveryAttempts)));
 }
-const localActions = /* @__PURE__ */ new Set(["scores", "history", "close-panel", "diagnostics", "sound", "motion", "manage", "practice-4", "practice-6", "practice-resume", "practice-end"]);
+const localActions = /* @__PURE__ */ new Set(["new-table", "scores", "history", "close-panel", "diagnostics", "sound", "motion", "manage", "practice-4", "practice-6", "practice-resume", "practice-end"]);
 const mutationBlocked = () => busy || !!uncertainCommand;
 let cardPointer = null, completedCardTap = null, lastCardTap = null, submittedCardTurn = null;
 const cardTurnKey = () => {
@@ -576,6 +576,21 @@ function endSolo() {
   records = [];
   historyOpen = false;
 }
+function loadTables() {
+  const who = user == null ? void 0 : user.uid;
+  if (!who) return;
+  api({ operation: "liveRooms" }).then((v) => {
+    if ((user == null ? void 0 : user.uid) !== who) return;
+    const merged = new Map(v.rooms.map((r) => [r.roomId, r]));
+    for (const r of cloudRooms) {
+      const saved = merged.get(r.roomId);
+      if (saved ? (r.revision || 0) >= (saved.revision || 0) : r.roomId === subscribedRoomId) merged.set(r.roomId, r);
+    }
+    cloudRooms = [...merged.values()];
+    render();
+  }).catch(() => {
+  });
+}
 function leaveRoomView() {
   endSolo();
   scoreOpen = false;
@@ -603,6 +618,7 @@ function leaveRoomView() {
   }
   connectionReady = false;
   syncLegacyMemberships();
+  loadTables();
   render();
 }
 async function reconnectSeat() {
@@ -650,9 +666,13 @@ function header() {
 function practiceCard() {
   return `<section class="panel practice-card"><h2>Practice with computers</h2><p class="muted">You alone against smart computers. Works without internet. Points here don\u2019t count in your scores.</p>${soloSaved ? btn("Continue \xB7 " + soloSaved.mode + " players \xB7 hand " + soloSaved.hand, "practice-resume", false, "gold practice-continue") : ""}<div class="practice-modes">${[4, 6].map((n) => btn((soloSaved ? "New \xB7 " : "") + n + " players", "practice-" + n, false, soloSaved ? "" : "gold")).join("")}</div></section>`;
 }
+const TABLE_STATE = { lobby: "Waiting to start", playing: "Hand running", between: "Between hands" };
+function openTables() {
+  const rows = [...memberships, ...cloudRooms].filter((r) => !["stopped", "Removed"].includes(r.status));
+  return rows.length ? `<section class="panel open-tables"><h2>Your open tables${rows.length > 1 ? ` \xB7 ${rows.length}` : ""}</h2>${rows.map((r) => `<button type="button" ${busy ? "disabled" : ""} data-action="room:${esc(r.roomId)}" class="room-link"><span><strong>${esc(r.sessionName || "Table " + r.code)}</strong><small>${esc(TABLE_STATE[r.status] || r.status)}${r.code ? " \xB7 Room " + esc(r.code) : ""}</small></span><b>Open</b></button>`).join("")}${admin ? btn("+ Create another table", "new-table") + '<p class="muted">Every admin can open tables at the same time. If you leave a running hand, that table waits for you.</p>' : ""}</section>` : "";
+}
 function home() {
-  const activeRooms = [...memberships, ...cloudRooms].filter((r) => !["stopped", "Removed"].includes(r.status));
-  return `<section class="hero"><span class="eyebrow">THE SAME GAME. NOW AT YOUR TABLE.</span><div class="hero-cards">${cardHTML("AS")}${cardHTML("3S")}${cardHTML("AH")}</div><h1>Kali Ki Tidi</h1><p>250 points. One Hukum. Your next great hand.</p>${btn("Check connection speed", "diagnostics", false, "quiet")}</section>${practiceCard()}<section class="home-grid"><form id="join"><h2>Join your table</h2><label>Your name<select name="playerId" required><option value="">Select from existing Players</option>${profiles.map((p) => `<option value="${esc(p.id)}" ${localStorage.getItem("kaliPlayerId") === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><p class="muted">Choose your existing name, then take an empty seat. No admin approval needed.</p><label>Room code<input name="code" required maxlength="8" pattern="[A-Za-z2-9]{8}" value="${esc(new URLSearchParams(location.hash.slice(1)).get("join") || "")}" autocapitalize="characters"></label><button class="gold" ${mutationBlocked() ? "disabled" : ""}>Join game \u2192</button></form>${admin ? `<form id="create"><h2>Create a table</h2><label>Session name<input name="sessionName" required maxlength="80" placeholder="e.g. Huzefa house \xB7 Friday"></label><label>Your player profile<select name="playerId" required>${profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Players<select name="mode"><option value="4">4 players \xB7 40 cards</option><option value="6">6 players \xB7 42 cards</option></select></label><details><summary>Deck configuration</summary><label>First six<select name="six1">${R.SUITS.map((s) => `<option ${s === "C" ? "selected" : ""} value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label><label>Second six<select name="six2">${R.SUITS.map((s) => `<option ${s === "D" ? "selected" : ""} value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label><label>Additional three<select name="extraThree">${["H", "C", "D"].map((s) => `<option value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label></details><button class="gold" ${mutationBlocked() ? "disabled" : ""}>Create room</button></form>` : location.hostname === "appassets.androidplatform.net" ? window.KALI_NATIVE_PENDING ? `<section class="panel"><h2>Signing you in\u2026</h2><p>Your name and your seats stay saved in this app.</p></section>` : `<section class="panel"><h2>Create a room</h2><p class="muted">Only the admin can create a room. Log in on the Home page of this app.</p><a class="native-login" href="../index.html?nativeLogin=1">Log in on the Home page \u2192</a></section>` : `<form id="login"><h2>Admin sign in</h2><p class="muted">Use your existing 3 Patti PRO account to create and manage tables.</p><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form>`}</section><section class="panel"><h2>Your active rooms</h2><p class="muted">Completed sessions are in 3 Patti PRO \u2192 History \u2192 Sessions.</p>${activeRooms.length ? activeRooms.map((r) => btn(`${esc(r.sessionName)} \xB7 ${esc(r.status)}`, "room:" + r.roomId, false, "room-link")).join("") : '<p class="muted">No active rooms. Create or join a table.</p>'}</section><details class="panel"><summary>How to play</summary><p>Clockwise play. Default bidder opens 155; raise by 5 or permanently PASS. Choose Hukum and call any card outside your hand. Follow suit when possible; trumping when void is optional. The called-card holder reveals only when that card is played.</p><p>A/K/Q/J/10 = 10 points, each 5 = 5, 3\u2660 = 30. All cards total 250. 3\u2660 can lose to trump. Four players: one secret partner. Six players: one direct and one secret partner, possibly the same person.</p><p>Win: bidder +2\xD7bid, distinct partners +bid, opponents 0. Loss: bidder \u2212bid, partners \u2212rounded half bid, opponents +bid. Human bid/card turns last 30 seconds. Timeout passes or plays a legal card. Session ends only when admin stops it.</p></details>`;
+  return `${openTables()}<section class="hero"><span class="eyebrow">THE SAME GAME. NOW AT YOUR TABLE.</span><div class="hero-cards">${cardHTML("AS")}${cardHTML("3S")}${cardHTML("AH")}</div><h1>Kali Ki Tidi</h1><p>250 points. One Hukum. Your next great hand.</p>${btn("Check connection speed", "diagnostics", false, "quiet")}</section>${practiceCard()}<section class="home-grid"><form id="join"><h2>Join your table</h2><label>Your name<select name="playerId" required><option value="">Select from existing Players</option>${profiles.map((p) => `<option value="${esc(p.id)}" ${localStorage.getItem("kaliPlayerId") === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><p class="muted">Choose your existing name, then take an empty seat. No admin approval needed.</p><label>Room code<input name="code" required maxlength="8" pattern="[A-Za-z2-9]{8}" value="${esc(new URLSearchParams(location.hash.slice(1)).get("join") || "")}" autocapitalize="characters"></label><button class="gold" ${mutationBlocked() ? "disabled" : ""}>Join game \u2192</button></form>${admin ? `<form id="create"><h2>Create a table</h2><label>Session name<input name="sessionName" required maxlength="80" placeholder="e.g. Huzefa house \xB7 Friday"></label><label>Your player profile<select name="playerId" required>${profiles.map((p) => `<option value="${esc(p.id)}" ${localStorage.getItem("kaliPlayerId") === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><label>Players<select name="mode"><option value="4">4 players \xB7 40 cards</option><option value="6">6 players \xB7 42 cards</option></select></label><details><summary>Deck configuration</summary><label>First six<select name="six1">${R.SUITS.map((s) => `<option ${s === "C" ? "selected" : ""} value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label><label>Second six<select name="six2">${R.SUITS.map((s) => `<option ${s === "D" ? "selected" : ""} value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label><label>Additional three<select name="extraThree">${["H", "C", "D"].map((s) => `<option value="${s}">${suit(s)} ${R.NAMES[s]}</option>`).join("")}</select></label></details><button class="gold" ${mutationBlocked() ? "disabled" : ""}>Create room</button></form>` : location.hostname === "appassets.androidplatform.net" ? window.KALI_NATIVE_PENDING ? `<section class="panel"><h2>Signing you in\u2026</h2><p>Your name and your seats stay saved in this app.</p></section>` : `<section class="panel"><h2>Create a room</h2><p class="muted">Only the admin can create a room. Log in on the Home page of this app.</p><a class="native-login" href="../index.html?nativeLogin=1">Log in on the Home page \u2192</a></section>` : `<form id="login"><h2>Admin sign in</h2><p class="muted">Use your existing 3 Patti PRO account to create and manage tables.</p><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form>`}</section><p class="muted finished-note">Finished tables are in 3 Patti PRO \u2192 History \u2192 Sessions.</p><details class="panel"><summary>How to play</summary><p>Clockwise play. Default bidder opens 155; raise by 5 or permanently PASS. Choose Hukum and call any card outside your hand. Follow suit when possible; trumping when void is optional. The called-card holder reveals only when that card is played.</p><p>A/K/Q/J/10 = 10 points, each 5 = 5, 3\u2660 = 30. All cards total 250. 3\u2660 can lose to trump. Four players: one secret partner. Six players: one direct and one secret partner, possibly the same person.</p><p>Win: bidder +2\xD7bid, distinct partners +bid, opponents 0. Loss: bidder \u2212bid, partners \u2212rounded half bid, opponents +bid. Human bid/card turns last 30 seconds. Timeout passes or plays a legal card. Session ends only when admin stops it.</p></details>`;
 }
 function liveRoom() {
   const owner = room.admin === uid(), panel = scoreOpen ? "scores" : historyOpen ? "history" : screen === "manage" ? "manage" : null, panelTitle = panel === "scores" ? solo ? "Practice scores" : "Session scores" : panel === "history" ? "Hand history" : "Manage table";
@@ -1625,6 +1645,7 @@ root.addEventListener("submit", async (e) => {
     } else if (f.id === "login") await auth.signInWithEmailAndPassword(v.email, v.password);
     else if (f.id === "create") {
       busy = true;
+      localStorage.setItem("kaliPlayerId", v.playerId);
       render();
       const draft = { operation: "create", sessionName: v.sessionName, playerId: v.playerId, mode: Number(v.mode), config: { sixSuits: [v.six1, v.six2], extraThree: v.extraThree } }, key = "kaliCreate:" + uid();
       let prior;
@@ -1753,7 +1774,11 @@ root.addEventListener("click", async (e) => {
         render();
       }
     } else if (action === "room") await enter(arg);
-    else if (action === "home") {
+    else if (action === "new-table") {
+      const form = document.getElementById("create");
+      form == null ? void 0 : form.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+      form == null ? void 0 : form.elements.sessionName.focus({ preventScroll: true });
+    } else if (action === "home") {
       if (await mayLeave()) leaveRoomView();
     } else if (action === "leave") {
       if (await mayLeave() && await command({ type: "leave" })) leaveRoomView();
@@ -1918,15 +1943,7 @@ auth.onAuthStateChanged(async (current) => {
   user = current;
   admin = false;
   cloudRooms = [];
-  if (user) api({ operation: "liveRooms" }).then((v) => {
-    if ((user == null ? void 0 : user.uid) === current.uid) {
-      const merged = new Map(v.rooms.map((r) => [r.roomId, r]));
-      for (const r of cloudRooms) if (!merged.has(r.roomId) || (r.revision || 0) >= (merged.get(r.roomId).revision || 0)) merged.set(r.roomId, r);
-      cloudRooms = [...merged.values()];
-      render();
-    }
-  }).catch(() => {
-  });
+  loadTables();
   if (user && !solo && isCloudRoom(localStorage.getItem("kaliRoom")) && !subscribedRoomId) enter(localStorage.getItem("kaliRoom")).catch((e) => {
     error = e.message;
     render();

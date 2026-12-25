@@ -263,6 +263,10 @@ body.room-lobby header,body:not(.live-game) header{padding-top:4px;padding-botto
 .lobby-main .result-grid b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lobby-main .result-grid small{margin:0;font-size:12px}.lobby-main .result-grid strong{font-size:18px;text-align:right;font-variant-numeric:tabular-nums}
 
 /* Practice against computers: same table, no clock, nothing online. */
+.open-tables{text-align:left;margin-top:0}.open-tables h2{margin:0 0 12px}.finished-note{text-align:center}#create{scroll-margin-top:76px}
+.open-tables .room-link{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:58px;padding:10px 16px}
+.open-tables .room-link span{display:grid;gap:4px;min-width:0}.open-tables .room-link strong{font-size:16px;overflow-wrap:anywhere}.open-tables .room-link small{font-size:13px;font-weight:500;color:var(--muted)}.open-tables .room-link b{color:var(--gold);flex:none}
+.open-tables [data-action="new-table"]{width:100%;min-height:50px}.open-tables p{margin:12px 0 0;font-size:13px;line-height:1.45}
 .practice-card{text-align:left}.practice-card h2{margin:0 0 6px}.practice-card p{margin:0 0 14px;line-height:1.45}
 .practice-card .practice-continue{width:100%;min-height:50px;margin-bottom:10px}
 .practice-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.practice-modes button{min-height:50px;margin:0}
