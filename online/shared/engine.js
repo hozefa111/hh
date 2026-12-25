@@ -49,7 +49,10 @@ function startHand(room,now,random){
  room.hand={id:room.id+'-'+room.handNumber,number:room.handNumber,phase:'auction',config:clone(room.config),mode:room.mode,seatMap:ps.map(p=>({uid:p.uid,seat:p.seat,playerId:p.playerId,name:p.name,kind:p.kind})),deck:cards,hands,bid:155,bidder:def.uid,defaultBidder:def.uid,passed:[],finalBid:false,opportunities:[def.uid],auction:[{uid:def.uid,bid:155,automatic:true,reason:'default-opening',at:now}],trump:null,direct:null,called:null,secret:null,partners:[],revealed:false,trick:[],tricks:[],captured:Object.fromEntries(ids.map(id=>[id,0])),turn:next,turnGeneration:0,deadline:null,remaining:null};
  arm(room,now);event(room,'deal',{handId:room.hand.id,defaultSeat:def.seat},now);
 }
-function arm(room,now){const h=room.hand;if(!h)return;h.turnGeneration++;h.deadline=null;h.remaining=null;if(room.paused||!active(room))return;const p=room.members[h.turn];if(p.kind==='bot')h.deadline=now+900;else if(h.phase==='auction'||h.phase==='playing')h.deadline=now+30000;}
+function arm(room,now){const h=room.hand;if(!h)return;h.turnGeneration++;h.deadline=null;h.remaining=null;if(room.paused||!active(room))return;const p=room.members[h.turn];
+ // Choosing Hukum and partners gets a longer clock, but never an endless one: one
+ // sleeping player must not hold the whole table.
+ h.deadline=now+(p.kind==='bot'?900:h.phase==='auction'||h.phase==='playing'?30000:60000);}
 function turnIds(h){return h.seatMap.map(p=>p.uid);}
 function nextAuction(room,now){const h=room.hand,ids=turnIds(h);let next=null;for(let k=1;k<=ids.length;k++){const id=ids[(ids.indexOf(h.turn)+k)%ids.length];if(id!==h.bidder&&!h.passed.includes(id)){next=id;break;}}
  if(!next){h.turn=h.bidder;if(h.bid===250)h.phase='trump';else h.finalBid=true;}else h.turn=next;arm(room,now);
@@ -70,7 +73,10 @@ function finish(room,now){const h=room.hand;assert(Object.values(h.captured).red
  room.lastResult={handId:h.id,bid:h.bid,bidder:h.bidder,partners:h.partners,trump:h.trump,called:h.called,captured:h.captured,teamPoints:captured,result,scoreChanges,seatMap:h.seatMap,completedAt:now};
  room.status=room.stopAfterHand?'stopped':'between';if(room.stopAfterHand)room.endedAt=now;resetReady(room);event(room,'hand-complete',{handId:h.id,result},now);
 }
-function pause(room,reason,now){assert(active(room),'No active hand');if(!room.paused){room.hand.remaining=room.hand.deadline===null?null:Math.max(0,room.hand.deadline-now);room.hand.deadline=null;room.hand.turnGeneration++;}room.paused=true;room.pauseReason=reason;}
+function pause(room,reason,now){assert(active(room),'No active hand');if(!room.paused){room.hand.remaining=room.hand.deadline===null?null:Math.max(0,room.hand.deadline-now);room.hand.deadline=null;room.hand.turnGeneration++;}
+ // The admin's own pause stays the admin's to lift, even if someone drops out meanwhile.
+ if(!room.paused||reason==='admin')room.pauseReason=reason;room.paused=true;}
+function resume(room,now,least=0){const h=room.hand,remaining=h.remaining;room.paused=false;room.pauseReason=null;arm(room,now);if(remaining!==null)h.deadline=now+(room.members[h.turn].kind==='bot'?remaining:Math.max(remaining,least));}
 function command(input,uid,action,now,random){const room=clone(input);assert(room.status!=='stopped','Session has ended');const type=action.type,p=room.members[uid];
  if(type==='join'){
   assert(typeof action.name==='string'&&action.name.trim().length>0&&action.name.length<=60,'Invalid name');
@@ -93,7 +99,10 @@ function command(input,uid,action,now,random){const room=clone(input);assert(roo
  }else if(type==='presence'){
   member(room,uid);assert(typeof action.connected==='boolean','Invalid presence');p.connected=action.connected;
   if(!p.connected){p.ready=false;p.status='Disconnected';if(active(room)&&room.hand.seatMap.some(x=>x.uid===uid))pause(room,'disconnected',now);}
-  else p.status=active(room)&&p.seat!==null?'Playing':p.seat!==null?(p.ready?'Ready':'Seated'):(p.sittingOut?'Sitting Out':p.approved?'Waiting':'Invited');
+  else{p.status=active(room)&&p.seat!==null?'Playing':p.seat!==null?(p.ready?'Ready':'Seated'):(p.sittingOut?'Sitting Out':p.approved?'Waiting':'Invited');
+   // The last missing player is back: play on without waiting for the admin, with
+   // at least ten seconds to look at the cards again.
+   if(active(room)&&room.paused&&room.pauseReason==='disconnected'&&room.hand.seatMap.every(x=>connected(room.members[x.uid]))){resume(room,now,10000);event(room,'resume',{automatic:true},now);}}
  }else if(type==='replaceBot'){
   owner(room,uid);assert(!active(room),'Void or finish this hand before replacing a player');
   const target=member(room,action.target);assert(target.uid!==room.admin&&target.kind==='human'&&target.seat!==null,'Choose a seated non-admin human');
@@ -133,7 +142,7 @@ function command(input,uid,action,now,random){const room=clone(input);assert(roo
  }else if(type==='pause'){owner(room,uid);if(active(room))pause(room,'admin',now);else{room.paused=true;room.pauseReason='admin';}
  }else if(type==='resume'){
   owner(room,uid);assert(room.paused,'Not paused');if(active(room)){assert(room.hand.seatMap.every(x=>connected(room.members[x.uid])),'A player is disconnected');
-  room.paused=false;room.pauseReason=null;const h=room.hand,remaining=h.remaining;arm(room,now);if(remaining!==null)h.deadline=now+remaining;}else{room.paused=false;room.pauseReason=null;}
+  resume(room,now);}else{room.paused=false;room.pauseReason=null;}
  }else if(type==='void'){
   owner(room,uid);assert(active(room),'No unfinished hand');room.hand.phase='void';room.hand.deadline=null;room.hand.turnGeneration++;room.status='between';room.paused=false;resetReady(room);event(room,'void',{handId:room.hand.id},now);
  }else if(type==='stop'){

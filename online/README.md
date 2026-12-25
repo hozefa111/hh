@@ -110,8 +110,10 @@ the authenticated API after joining; the membership trigger revokes removed
 participants. Clients cannot grant their own access or write another UID. The
 server rechecks live connection records before a human timeout.
 
-RTDB connection records pause a genuine disconnected hand. Remaining time and
-cards are preserved; admin resumes after reconnection. Backgrounding an otherwise
+A genuine disconnection pauses the hand. Remaining time and cards are preserved,
+and the hand continues by itself when every seated player is back (with at least
+ten seconds on the clock). A pause pressed by the admin is only lifted by the admin.
+Choosing Hukum and partners has a 60 second limit; then the bot policy chooses. Backgrounding an otherwise
 connected device is ordinary inactivity, so server deadlines still apply.
 
 ## Optional Cloud Functions deployment (requires Blaze; not the free prototype)

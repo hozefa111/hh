@@ -39,16 +39,19 @@ test('revealed six-player teams respect both distinct partners',()=>{
  A.equal(B.chooseCard(r,'b',['KH','5H']),'KH');
 });
 test('valuable opponent trick is captured by cheapest sufficient trump',()=>{
- const r=table([play('c','3S'),play('d','AS'),play('a','5S')],{trump:'H',revealed:true,partners:['a'],bidder:'c'});
+ const r=table([play('c','3S'),play('d','AS'),play('a','5S')],{trump:'H',revealed:true,partners:['d'],bidder:'c'});
  A.equal(B.chooseCard(r,'b',['5H','AH','7C']),'5H');
 });
 test('quiet trick does not consume the only master trump',()=>{
  const r=table([play('c','7C'),play('d','8C'),play('a','9C')],{trump:'H',revealed:true,partners:['d'],bidder:'c'});
  A.equal(B.chooseCard(r,'b',['AH','7D']),'7D');
 });
-test('contract urgency can justify an otherwise expensive trump capture',()=>{
- const r=table([play('c','7C'),play('d','8C'),play('a','9C')],{trump:'H',bid:250,captured:{a:50,b:0,c:100,d:0},revealed:true,partners:['b']});
- A.equal(B.chooseCard(r,'b',['AH','7D']),'AH');
+test('contract urgency justifies spending the last master trump now',()=>{
+ // Two tricks left. Taking this one makes 185 exactly; saving the Ace for the last trick stops at 180.
+ const own=['AH','7D'],trick=[play('c','7C'),play('d','8C'),play('a','10C')],left=['5S','7S','8D'];
+ const gone=R.deck(4).filter(c=>![...own,...left,...trick.map(p=>p.card)].includes(c));
+ const r=table(trick,{trump:'H',bid:185,bidder:'d',partners:['b'],revealed:true,called:'3H',captured:{a:30,b:105,c:30,d:60},tricks:played(...gone)});
+ A.equal(B.chooseCard(r,'b',own),'AH');
 });
 test('public void inference reduces unsafe point donation into a known ruff threat',()=>{
  const r=table([play('a','AH')],{trump:'S',revealed:true,partners:['b'],tricks:[{cards:[play('a','QH'),play('c','7D')],winner:'a',points:10}]});
@@ -75,7 +78,7 @@ test('policy never reads canonical private fields, even if supplied as throwing 
  A(R.legal(['KH','8H'],r.hand.trick).includes(B.chooseCard(r,'b',['KH','8H'])));
 });
 test('Easy remains intentionally basic; Normal wins instead of low-card discard',()=>{
- const r=table([play('c','7H'),play('d','9H'),play('a','QH')],{revealed:true,bidder:'c',partners:['d']});
+ const r=table([play('c','7H'),play('d','9H'),play('a','QH')],{revealed:true,bidder:'c',partners:['a']});
  A.equal(B.decide(r,'b',['AH','5H'],'easy').card,'5H');A.equal(B.decide(r,'b',['AH','5H'],'normal').card,'AH');
 });
 test('all candidate evaluations stay finite, legal, deterministic and fast',()=>{

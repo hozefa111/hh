@@ -132,8 +132,7 @@
     h.remaining = null;
     if (room.paused || !active(room)) return;
     const p = room.members[h.turn];
-    if (p.kind === "bot") h.deadline = now + 900;
-    else if (h.phase === "auction" || h.phase === "playing") h.deadline = now + 3e4;
+    h.deadline = now + (p.kind === "bot" ? 900 : h.phase === "auction" || h.phase === "playing" ? 3e4 : 6e4);
   }
   function turnIds(h) {
     return h.seatMap.map((p) => p.uid);
@@ -218,8 +217,15 @@
       room.hand.deadline = null;
       room.hand.turnGeneration++;
     }
+    if (!room.paused || reason === "admin") room.pauseReason = reason;
     room.paused = true;
-    room.pauseReason = reason;
+  }
+  function resume(room, now, least = 0) {
+    const h = room.hand, remaining = h.remaining;
+    room.paused = false;
+    room.pauseReason = null;
+    arm(room, now);
+    if (remaining !== null) h.deadline = now + (room.members[h.turn].kind === "bot" ? remaining : Math.max(remaining, least));
   }
   function command(input, uid, action, now, random) {
     const room = clone(input);
@@ -270,7 +276,13 @@
         p.ready = false;
         p.status = "Disconnected";
         if (active(room) && room.hand.seatMap.some((x) => x.uid === uid)) pause(room, "disconnected", now);
-      } else p.status = active(room) && p.seat !== null ? "Playing" : p.seat !== null ? p.ready ? "Ready" : "Seated" : p.sittingOut ? "Sitting Out" : p.approved ? "Waiting" : "Invited";
+      } else {
+        p.status = active(room) && p.seat !== null ? "Playing" : p.seat !== null ? p.ready ? "Ready" : "Seated" : p.sittingOut ? "Sitting Out" : p.approved ? "Waiting" : "Invited";
+        if (active(room) && room.paused && room.pauseReason === "disconnected" && room.hand.seatMap.every((x) => connected(room.members[x.uid]))) {
+          resume(room, now, 1e4);
+          event(room, "resume", { automatic: true }, now);
+        }
+      }
     } else if (type === "replaceBot") {
       owner(room, uid);
       assert(!active(room), "Void or finish this hand before replacing a player");
@@ -372,11 +384,7 @@
       assert(room.paused, "Not paused");
       if (active(room)) {
         assert(room.hand.seatMap.every((x) => connected(room.members[x.uid])), "A player is disconnected");
-        room.paused = false;
-        room.pauseReason = null;
-        const h = room.hand, remaining = h.remaining;
-        arm(room, now);
-        if (remaining !== null) h.deadline = now + remaining;
+        resume(room, now);
       } else {
         room.paused = false;
         room.pauseReason = null;
