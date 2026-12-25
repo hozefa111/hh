@@ -33,7 +33,9 @@ const start=f=>{for(const p of R.ordered(f.room))if(p.uid!=='u1')f.send(p.uid,{t
  // The four suits and the share arrow come from the page's own small font, exactly 0.8 wide. A system font or
  // Android's emoji pictures have other widths. The text around them must keep its own font.
  const widths=await page.evaluate(async()=>{await document.fonts.ready;const width=text=>{const e=document.createElement('span');e.style.cssText='position:absolute;white-space:pre;font-size:100px';e.textContent=text;document.body.appendChild(e);const w=e.getBoundingClientRect().width;e.remove();return w;};
-  const plain=width('Kali 10 pts');document.body.style.fontFamily='Inter,system-ui,-apple-system,sans-serif';const without=width('Kali 10 pts');document.body.style.fontFamily='';return {signs:[...'\u2660\u2665\u2663\u2666\u2197'].map(c=>Math.round(width(c))),plain,without};});
- A.deepEqual(widths.signs,[80,80,80,80,80]);A.equal(widths.plain,widths.without);checks.push('every phone shows the same drawn suits instead of emoji pictures');
+  const plain=width('Kali 10 pts');document.body.style.fontFamily='Inter,system-ui,-apple-system,sans-serif';const without=width('Kali 10 pts');document.body.style.fontFamily='';const c=document.createElement('canvas').getContext('2d',{willReadFrequently:true});c.canvas.width=c.canvas.height=200;c.font='200px KaliSuits';
+  const solid=[...'\u2660\u2665\u2663\u2666\u2197'].map((sign,i)=>{c.clearRect(0,0,200,200);c.fillText(sign,0,170);for(let x=74;x<=86;x+=2)for(let y=-8;y<=8;y+=2)if(c.getImageData(i===4?x+44:x,170-(i===4?112:62)+y*(i===4?.5:1),1,1).data[3]!==255)return sign+' has a hole';return 'solid';});
+  return {signs:[...'\u2660\u2665\u2663\u2666\u2197'].map(c=>Math.round(width(c))),plain,without,solid};});
+ A.deepEqual(widths.signs,[80,80,80,80,80]);A.deepEqual(widths.solid,Array(5).fill('solid'));A.equal(widths.plain,widths.without);checks.push('every phone shows the same drawn suits instead of emoji pictures');
  A.deepEqual(errors,[]);console.log(JSON.stringify({checks,errors},null,1));
  }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

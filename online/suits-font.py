@@ -87,14 +87,26 @@ def arrow(pen):
 SIGNS = {'spade': (0x2660, spade), 'heart': (0x2665, heart), 'club': (0x2663, club), 'diamond': (0x2666, diamond), 'arrow': (0x2197, arrow)}
 
 
+def joined(draw):
+    """One solid outline. Parts drawn in opposite directions would cut holes into each other."""
+    parts, whole = pathops.Path(), pathops.Path()
+    draw(parts.getPen())
+    for contour in parts.contours:
+        part = pathops.Path()
+        contour.draw(part.getPen())
+        if part.clockwise:
+            part.reverse()
+        whole = pathops.op(whole, part, pathops.PathOp.UNION, fix_winding=True)
+    if len(list(whole.contours)) != 1:
+        raise SystemExit(draw.__name__ + ' has a hole or a loose part')
+    return whole
+
+
 def build():
     glyphs, metrics = {'.notdef': TTGlyphPen(None).glyph()}, {'.notdef': (ADVANCE, 0)}
     for name, (_, draw) in SIGNS.items():
-        path = pathops.Path()
-        draw(path.getPen())
-        path.simplify(fix_winding=True)  # one clean outline, no seams where shapes overlap
         pen = TTGlyphPen(None)
-        path.draw(Cu2QuPen(pen, 0.6, reverse_direction=True))
+        joined(draw).draw(Cu2QuPen(pen, 0.6, reverse_direction=True))
         glyphs[name], metrics[name] = pen.glyph(), (ADVANCE, 0)
     font = FontBuilder(1000, isTTF=True)
     font.setupGlyphOrder(list(glyphs))
