@@ -2,14 +2,23 @@ name: Safari and live table check
 on: {push: {branches: [claude/diagnose-safari]}}
 permissions: {contents: read}
 jobs:
-  quick:
+  compare:
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {version: ["bc2c131615f4626b10f319952ba1272cbe976366", "2ae59bec29281cf82a0857890b51f1076ce687c6"], round: [1, 2]}}
     steps:
       - uses: actions/checkout@v4
+        with: {ref: "${{ matrix.version }}", fetch-depth: 1}
       - uses: actions/setup-node@v4
-        with: {node-version: '22'}
-      - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps webkit
-      - run: sudo apt-get install -y -q fonts-inter >/dev/null && fc-match Inter
-      - run: QUICK=1 bash .github/safari.sh webkit
+        with: {node-version: 22}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 21}
+      - run: npm ci --no-audit --no-fund && npm ci --prefix functions/online --no-audit --no-fund && npm ci --prefix backend/free --no-audit --no-fund && npm run build && npm run build --prefix backend/free
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
+          cat > /tmp/s.sh <<'S'
+          npm run -s test:browser > b.log 2>&1 && echo "COMPARE ok browser" || { echo "COMPARE FAILED browser"; grep -E "BROWSER_TIMEOUT|^Error|rror:" b.log | head -5; }
+          cd backend/free && KALI_WORKER_INTEGRATION=1 node --test --test-concurrency=1 test/runtime.test.mjs > r.log 2>&1; grep -E "^(not )?ok" r.log | sed 's/^/COMPARE server /'; grep -E "rror|expected|actual|    at .*runtime" r.log | head -14
+          S
+          npx --yes firebase-tools@15.34.0 emulators:exec --project demo-three-patti --only auth,firestore,database,functions 'bash /tmp/s.sh' 2>&1 | grep -vE "functions:"
