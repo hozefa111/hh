@@ -2,45 +2,14 @@ name: Safari and live table check
 on: {push: {branches: [claude/diagnose-safari]}}
 permissions: {contents: read}
 jobs:
-  multiplayer:
+  quick:
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - name: Install web test dependencies
-        timeout-minutes: 6
-        run: npm ci --no-audit --no-fund --fetch-timeout=30000 --fetch-retries=2
-      - name: Install emulator backend dependencies
-        timeout-minutes: 6
-        run: npm ci --prefix functions/online --no-audit --no-fund --fetch-timeout=30000 --fetch-retries=2
-      - name: Install free Worker dependencies
-        timeout-minutes: 6
-        run: npm ci --prefix backend/free --no-audit --no-fund --fetch-timeout=30000 --fetch-retries=2
-      - run: npm run build && npm test && npm run check
-      - name: Reproducible bot card-play comparison
-        run: KALI_BOT_SIM_SEEDS=64 npm run test:bot-comparison
-      - name: Free backend bundle, unit tests and deployment preflight
-        run: npm run build --prefix backend/free && (cd backend/free && node --test --test-skip-pattern='actual browser controls' test/*.test.mjs && npx wrangler deploy --dry-run)
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:score-kind
-      - name: Security and actual browser multiplayer
-        run: |
-          mkdir -p test-results
-          python3 -m http.server 8765 --bind 127.0.0.1 >test-results/http.log 2>&1 &
-          cat > series.sh <<'S'
-          for t in test:rules test:network test:browser test:legacy-labels test:native-origin test:table-feedback test:compact-table test:smooth-controls test:open-tables test:practice test:steady-table test:table-care test:lobby-scroll test:game-dialog test:performance test:session-deletion test:presence; do s=$(date +%s); timeout 400 npm run -s $t > $t.log 2>&1 && echo "SERIES ok $t $(($(date +%s)-s))s" || { echo "SERIES FAILED $t $(($(date +%s)-s))s"; grep -vE '^ +at ' $t.log | head -c 1800; echo; }; done
-          cd backend/free && KALI_WORKER_INTEGRATION=1 node --test --test-concurrency=1 test/*.test.mjs 2>&1 | grep -E '^not ok|^# (tests|pass|fail)|error:' | sed 's/^/SERIES server: /'
-          S
-          npx --yes firebase-tools@15.34.0 emulators:exec --project demo-three-patti --only auth,firestore,database,functions 'bash series.sh'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: kali-verification
-          path: test-results/
+        with: {node-version: '22'}
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps webkit
+      - run: sudo apt-get install -y -q fonts-inter >/dev/null && fc-match Inter
+      - run: QUICK=1 bash .github/safari.sh webkit
