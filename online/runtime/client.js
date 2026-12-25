@@ -235,7 +235,7 @@ const uid = () => solo ? SOLO_ME : user == null ? void 0 : user.uid, name = (id)
   var _a;
   return ((_a = room == null ? void 0 : room.members[id]) == null ? void 0 : _a.name) || "Player";
 };
-const btn = (text, action, disabled = false, style = "") => `<button ${disabled || (busy || uncertainCommand) && !localActions.has(action) && action !== "retry-move" ? "disabled" : ""} data-action="${esc(action)}" class="${style}">${text}</button>`;
+const btn = (text, action, disabled = false, style = "") => `<button type="button" ${disabled || (busy || uncertainCommand) && !localActions.has(action) && action !== "retry-move" ? "disabled" : ""} data-action="${esc(action)}" class="${style}">${text}</button>`;
 const sign = (n) => (n > 0 ? "+" : "") + n, suit = (s) => R.SYMBOLS[s] || "\u2014";
 const cardHTML = (c, extra = "") => {
   const v = R.card(c);

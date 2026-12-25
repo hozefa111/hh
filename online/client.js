@@ -74,7 +74,8 @@ function playSound(kind){if(!soundEnabled||document.hidden||!audioContext||audio
 document.addEventListener('pointerdown',unlockAudio,{passive:true});
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>solo?SOLO_ME:user?.uid,name=id=>room?.members[id]?.name||'Player';
-const btn=(text,action,disabled=false,style='')=>`<button ${disabled||((busy||uncertainCommand)&&!localActions.has(action)&&action!=='retry-move')?'disabled':''} data-action="${esc(action)}" class="${style}">${text}</button>`;
+// Never a submit button: PASS and Keep Bid stand inside the bid form and would send that form as well.
+const btn=(text,action,disabled=false,style='')=>`<button type="button" ${disabled||((busy||uncertainCommand)&&!localActions.has(action)&&action!=='retry-move')?'disabled':''} data-action="${esc(action)}" class="${style}">${text}</button>`;
 const sign=n=>(n>0?'+':'')+n, suit=s=>R.SYMBOLS[s]||'—';
 const cardHTML=(c,extra='')=>{const v=R.card(c);return `<span class="face ${['H','D'].includes(v.suit)?'red':''} ${extra}"><b>${v.rank}</b><i>${suit(v.suit)}</i><small>${R.points(c)} pts</small></span>`;};
 let noticeTimer=null;

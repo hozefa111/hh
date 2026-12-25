@@ -13,7 +13,7 @@ const HOOK=`;(()=>{const real=firebase.auth,wrapped=(...a)=>{const x=real(...a);
    return u.pathname.endsWith('/compat.js')?route.fulfill({contentType:'text/javascript',body:fs.readFileSync(file,'utf8')+HOOK}):route.fulfill({path:file});});
   await page.clock.install();await page.goto(HOME);await page.waitForFunction(()=>typeof renderNow==='function');await page.clock.runFor(300);
   // Record what every computer is given to decide with.
-  await page.evaluate(()=>{window.leaks=[];window.decisions=0;const real=KaliBot.decide;KaliBot.decide=(table,id,cards,level)=>{decisions++;const h=table.hand;if('hands' in h||'deck' in h||!h.revealed&&(h.secret||h.partners)||JSON.stringify(cards)!==JSON.stringify(solo.hand.hands[id])||level!=='normal')leaks.push(id);return real(table,id,cards,level);};});
+  await page.evaluate(()=>{window.messages=[];const say=notice;notice=s=>{messages.push(s);say(s);};window.leaks=[];window.decisions=0;const real=KaliBot.decide;KaliBot.decide=(table,id,cards,level)=>{decisions++;const h=table.hand;if('hands' in h||'deck' in h||!h.revealed&&(h.secret||h.partners)||JSON.stringify(cards)!==JSON.stringify(solo.hand.hands[id])||level!=='normal')leaks.push(id);return real(table,id,cards,level);};});
   return page;
  }
  const state=page=>page.evaluate(()=>({me:!!solo&&R.active(solo)&&solo.hand.turn===SOLO_ME,phase:solo?.hand?.phase,final:solo?.hand?.finalBid,cards:own.cards.length,done:solo?.completed,hand:solo?.handNumber,live:liveTable()}));
@@ -25,7 +25,7 @@ const HOOK=`;(()=>{const real=firebase.auth,wrapped=(...a)=>{const x=real(...a);
   else{await page.waitForFunction(()=>document.querySelector('.hand-card.legal'));await page.click('.hand-card.legal');await page.clock.runFor(50);await page.click('[data-action="confirm-card"]');}
  }
  async function playHand(page,until=()=>false){
-  let turn=0;for(let i=0;i<900;i++){const s=await state(page);if(until(s))return s;if(!s.live&&s.phase==='complete')return s;if(s.me)await move(page,s,turn++);await page.clock.runFor(s.me?60:800);}
+  let turn=0;for(let i=0;i<900;i++){const s=await state(page);A.deepEqual(await page.evaluate(()=>messages),[],'a normal move needs no message');if(until(s))return s;if(!s.live&&s.phase==='complete')return s;if(s.me)await move(page,s,turn++);await page.clock.runFor(s.me?60:800);}
   throw Error('Practice hand did not finish: '+JSON.stringify(await state(page)));
  }
  await Promise.all([4,6].map(async mode=>{
