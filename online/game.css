@@ -271,3 +271,25 @@ body.room-lobby header,body:not(.live-game) header{padding-top:4px;padding-botto
 .practice-card .practice-continue{width:100%;min-height:50px;margin-bottom:10px}
 .practice-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.practice-modes button{min-height:50px;margin:0}
 .practice #countdown{visibility:hidden}
+/* The partner line is only 17px high on short screens and keeps its text whole. */
+@media(max-height:660px){.live-main .partner-status{padding:0 8px;line-height:14px}.live-main .partner-status b{font-size:11px;line-height:14px}}
+/* The smallest phones inside a browser, where its own bars take part of the screen: a little more room for the table. */
+@media(max-height:600px) and (orientation:portrait){
+ main.live-main{--hand-card-height:58px}.live-main .table-wrap{padding:1px 0}
+ .live-main .hand-card .face b{font-size:15px;top:3px;left:4px}.live-main .hand-card .face i{font-size:22px}
+ .live-main .felt:has(.centre-trick[data-players='6']) .table-seat small{display:none}
+}
+/* Computers and tablets on their side: a real table shape, larger cards and the whole hand in one row. Phones never match this. */
+@media(min-width:900px) and (min-height:640px){
+ main.live-main{grid-template-columns:minmax(0,1fr);--hand-gap:6px;--hand-card-height:min(clamp(100px,16vh,130px),calc((100vw - 90px) / 7.4));--hand-row:calc(var(--hand-card-height) + 12px)}
+ .live-main .felt{height:100%;width:auto;aspect-ratio:23/10;max-width:100%;margin:0 auto}
+ .live-main .hand-fan{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:var(--hand-card-width);width:max-content}
+ .live-main .hand-card .face b{font-size:calc(var(--hand-card-height) * .2);top:6px;left:8px}.live-main .hand-card .face i{font-size:calc(var(--hand-card-height) * .38)}.live-main .hand-card .face small{font-size:11px;bottom:6px;right:7px}
+ .live-main .table-seat{width:108px;padding:5px 6px}.live-main .table-seat strong{font-size:14px;line-height:17px;letter-spacing:0}.live-main .table-seat small,.live-main .table-seat>span{font-size:11px;line-height:14px}
+ .live-main .centre-trick,.trick-flight{--cw:48px;--ch:66px;--rx:70px;--ry:34px;--qy:0px}.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:42px;--ch:58px;--rx:56px;--ry:30px;--qy:31px}
+ .live-main .phase-area{width:100%;max-width:680px;justify-self:center}.live-main .last-trick,.live-main .hand-hint{font-size:13px}
+}
+@media(min-width:900px) and (min-height:860px){
+ .live-main .table-seat{width:136px}.live-main .table-seat strong{font-size:16px;line-height:20px}.live-main .table-seat small,.live-main .table-seat>span{font-size:12px;line-height:15px}
+ .live-main .centre-trick,.trick-flight{--cw:70px;--ch:96px;--rx:98px;--ry:50px}.live-main .centre-trick[data-players='6'],.trick-flight[data-players='6']{--cw:62px;--ch:85px;--rx:80px;--ry:45px;--qy:45px}
+}
