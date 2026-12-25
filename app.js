@@ -572,8 +572,8 @@ function computeAllPlayerStats(filteredRounds,roster=players) {
     return stats;
 }
 
-// The main balance keeps including settlements; those are never computer rounds.
 function getLifetimeBalance(playerId, computer = false) {
+    // The main balance keeps including settlements; those are never computer rounds.
     let balance = 0;
     rounds.forEach(r => {
         if (isComputerRound(r) !== computer) return;
